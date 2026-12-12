@@ -45,7 +45,7 @@ jobs:
         if: always()
         env:
           NANO_TEST_PG: "1"
-        run: python -m pytest tests/test_workshop.py tests/test_kanban_moves.py
+        run: python -m pytest tests/test_workshop.py tests/test_kanban_moves.py tests/test_operations.py
 
   frontend:
     runs-on: ubuntu-latest

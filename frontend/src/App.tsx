@@ -17,7 +17,7 @@ import CalendarView from './components/CalendarView';
 import BulkActionsBar from './components/BulkActionsBar';
 import { EmptyState, ErrorState } from './components/UiState';
 import { useDebounce } from './hooks/useDebounce';
-import { useIsMobile } from './hooks/useIsMobile';
+import Operations, { Navigation } from './ops/Operations';
 import { API_BASE } from './api/client';
 import {
   applyActivityPatch,
@@ -118,8 +118,8 @@ async function fetchBoardCards(params: {
 export default function App() {
   const { user, isAuthenticated, logout, loading: authLoading, token, refreshSession } = useAuth();
   const qc = useQueryClient();
-  const isMobile = useIsMobile();
-  const [mobileHome, setMobileHome] = useState(true);
+  const [section, setSection] = useState('')
+  const page = section || localStorage.getItem('nano-home-'+user?.id) || 'inicio'
   const reorderBufferRef = useRef<ReorderItem[]>([]);
   const reorderTimerRef = useRef<number | null>(null);
 
@@ -152,7 +152,11 @@ export default function App() {
   }, []);
 
   const [showNew, setShowNew] = useState(false);
-  const [editCardId, setEditCardId] = useState<number | null>(null);
+  const [editCardId, setEditCardId] = useState<number | null>(()=>Number(location.hash.match(/^#\/orden\/(\d+)$/)?.[1])||null);
+  useEffect(()=>{
+    if(!isAuthenticated)return
+    history.replaceState(null,'',editCardId?'#/orden/'+editCardId:location.pathname)
+  },[editCardId,isAuthenticated])
   const [showStats, setShowStats] = useState(false);
   const [statsTab, setStatsTab] = useState<'general' | 'desempeno'>('general');
   const [showDesempeno, setShowDesempeno] = useState(false);
@@ -325,18 +329,6 @@ export default function App() {
     return () => window.removeEventListener('click', close);
   }, []);
 
-  // Resetear a pantalla de inicio al volver de background (solo móvil, sin modal abierto)
-  useEffect(() => {
-    if (!isMobile) return;
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && !showNew && editCardId == null) {
-        setMobileHome(true);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isMobile, showNew, editCardId]);
-
   const applyOperationalView = useCallback((viewId: OperationalViewId) => {
     setOperationalView(viewId);
     const partial = filtersForOperationalView(viewId, user);
@@ -504,9 +496,15 @@ export default function App() {
     window.addEventListener('online', reconnectWhenOnline);
     document.addEventListener('visibilitychange', reconnectWhenVisible);
 
+    s.on('operacion', (payload: {id:number})=>{
+      void qc.invalidateQueries({queryKey:['ops']})
+      void qc.invalidateQueries({queryKey:['tarjetas-board']})
+      if(editCardIdRef.current===payload.id) void qc.invalidateQueries({queryKey:['ops-order',payload.id],refetchType:'none'})
+    })
     s.on('tarjeta_creada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
       const card = unwrapSocketData(payload);
       if (!card?.id) return;
+      void qc.invalidateQueries({queryKey:['ops']});
       patchBoards(qc, (old, filters) => applyCardPatch(old, card, filters));
       pulseCard(card.id);
       setToast({ msg: `Nueva reparación: ${card.nombre_propietario || 'Cliente'}`, type: 'info' });
@@ -517,6 +515,7 @@ export default function App() {
     s.on('tarjeta_actualizada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
       const card = unwrapSocketData(payload);
       if (!card?.id) return;
+      void qc.invalidateQueries({queryKey:['ops']});
       patchBoards(qc, (old, filters) => applyCardPatch(old, card, filters));
       if (editCardIdRef.current === card.id) {
         if (!wasRecentLocalCardUpdate(card.id)) {
@@ -573,6 +572,7 @@ export default function App() {
   }, [isAuthenticated, token, qc, flushReorderBuffer, pulseCard, refreshSession]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (editCardIdRef.current || !isAuthenticated) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
       if (e.key === 'n' || e.key === 'N') { e.preventDefault(); setShowNew(true); }
       else if (e.key === 'd' || e.key === 'D') { e.preventDefault(); setShowDesempeno(true); }
@@ -609,7 +609,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [selectMode]);
+  }, [selectMode,isAuthenticated]);
 
   const toggleSelect = useCallback((id: number) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -668,56 +668,21 @@ export default function App() {
     return <div className="app-loading"><div className="spinner-large"></div><p>Cargando...</p></div>;
   }
 
+  const go = (target:string) => {
+    if(target==='rendimiento') {setShowDesempeno(true);return}
+    setSection(target)
+    setSelectMode(false)
+    setSelectedIds([])
+  }
   if (!isAuthenticated) {
     return <LoginScreen />;
   }
 
   const pwaUpdateBanner = pwaUpdateAvailable ? <PwaUpdateBanner onUpdate={applyPwaUpdate} /> : null;
 
-  if (isMobile && mobileHome) {
-    return (
-      <div className="app" data-theme={theme}>
-        <div className="mobile-home-screen">
-          <div className="mobile-home-logo">
-            <i className="fas fa-microchip"></i>
-            <h1>Nanotronics</h1>
-          </div>
-          <div className="mobile-home-actions">
-            <button className="mobile-home-btn mobile-home-btn-primary"
-              onClick={() => { setMobileHome(false); setShowNew(true); }}>
-              <i className="fas fa-plus-circle"></i>
-              <span>Crear Reparación</span>
-            </button>
-            <button className="mobile-home-btn mobile-home-btn-secondary"
-              onClick={() => setMobileHome(false)}>
-              <i className="fas fa-columns"></i>
-              <span>Ver Tablero</span>
-            </button>
-          </div>
-          <ConexionBadge status={connStatus} />
-          {pwaUpdateBanner}
-        </div>
-
-        <Suspense fallback={null}>
-          {showNew && (
-            <NuevaTarjetaModal
-              onClose={() => setShowNew(false)}
-              onSuccess={() => {
-                setToast({ msg: 'Tarjeta creada correctamente', type: 'success' });
-                qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
-              }}
-            />
-          )}
-        </Suspense>
-        <div aria-live="polite" aria-atomic="true">
-          {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="app" data-theme={theme}>
+    <div className="app nano-shell" data-theme={theme}>
+      <Navigation page={page} go={go} admin={user?.role==='admin'}/>
       <header className="app-header">
         <div className="header-left">
           <h1 className="app-title">
@@ -772,7 +737,7 @@ export default function App() {
               {user?.full_name?.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
             </div>
             <span className="user-name">{user?.full_name}</span>
-            <button className="btn-logout" onClick={logout} title="Cerrar sesion" aria-label="Cerrar sesion">
+            <button className="btn-logout" onClick={()=>{setSection('');setEditCardId(null);logout();qc.clear()}} title="Cerrar sesion" aria-label="Cerrar sesion">
               <i className="fas fa-sign-out-alt"></i>
             </button>
           </div>
@@ -780,6 +745,7 @@ export default function App() {
       </header>
       {pwaUpdateBanner}
 
+      {page!=='tablero' && user ? <Operations key={page} page={page} user={user} users={users} open={setEditCardId} go={go}/> : <>
       <div className="toolbar-row">
         <div className="toolbar-left">
           <div className="view-toggle">
@@ -947,6 +913,7 @@ export default function App() {
         />
       )}
 
+      </>}
       {undoAction && (
         <div className="undo-toast">
           <span>{undoAction.msg}</span>
@@ -971,17 +938,18 @@ export default function App() {
           <NuevaTarjetaModal
             onClose={() => setShowNew(false)}
             onSuccess={() => {
+              void qc.invalidateQueries({queryKey:['ops']});
               setToast({ msg: 'Tarjeta creada correctamente', type: 'success' });
               qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
             }}
           />
         )}
         {editCardId != null && (
-          <EditarTarjetaModal
+          <EditarTarjetaModal key={editCardId}
             tarjetaId={editCardId}
             remoteEditRevision={remoteEditRevision}
 
-            onClose={() => setEditCardId(null)}
+            onClose={() => {setEditCardId(null); void qc.invalidateQueries({queryKey:['ops']})}}
           />
         )}
         {showStats && <EstadisticasModal initialTab={statsTab} onClose={() => setShowStats(false)} />}

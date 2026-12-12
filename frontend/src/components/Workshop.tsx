@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { API_BASE, workshop, type TarjetaDetail } from '../api/client'
 import { toWhatsAppUrl } from '../utils/whatsappUrl'
 import './workshop.css'
 
 type Part = { nombre: string; cantidad: number; costo: number }
 type Sheet = {
-  marca: string; modelo: string; serial: string; ingreso: string; entrega: string
+  transporte:number; insumos:number; minutos:number; pagado:number|null; marca: string; modelo: string; serial: string; ingreso: string; entrega: string
   propuesta: string; precio: number; mano_obra: number; garantia: number
   origen: number | null; repuestos: Part[]; factura: string
 }
@@ -27,6 +27,7 @@ export function Capacity() {
 }
 
 export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boolean)=>void}) {
+  const cache = useQueryClient()
   const path = 'orden/' + card.id
   const query = useQuery({queryKey:['ficha',card.id],queryFn:()=>workshop<RecordData>(path),refetchInterval:30000})
   const [edit,setEdit] = useState<RecordData>()
@@ -66,12 +67,14 @@ export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boole
         }
         setMessage(res.mensaje ?? (res.token ? 'Enlace válido durante 7 días. Sustituye cualquier enlace anterior.' : 'Enlace revocado'))
       }
+      void cache.invalidateQueries({queryKey:['ops']})
+      void cache.invalidateQueries({queryKey:['ops-order',card.id]})
     } catch(e) {setMessage(errorText(e))}
     finally {setBusy(false)}
   }
   const field = (name:Exclude<keyof Sheet,'repuestos'>,label:string,num=false) =>
     <label>{label}<input value={f[name]??''} type={num?'number':'text'} min={0}
-      onChange={e=>change({[name]:num?(name==='origen'&&!e.target.value?null:Number(e.target.value)):e.target.value})}/></label>
+      onChange={e=>change({[name]:num?((name==='origen'||name==='pagado')&&!e.target.value?null:Number(e.target.value)):e.target.value})}/></label>
   return <div className="nano-work">
     <div className="nano-hero">
       <small>EXPEDIENTE · #{card.id}</small><h3>{[f.marca,f.modelo].join(' ').trim()||'Identifica el equipo'}</h3>
@@ -106,7 +109,8 @@ export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boole
         </div>)}
         <button onClick={()=>change({repuestos:[...f.repuestos,{nombre:'',cantidad:1,costo:0}]})}>＋ Repuesto</button>
         {field('mano_obra','Costo de mano de obra',true)}
-        <p>{card.costo_final==null?'Contribución estimada':'Contribución sobre valor final'} <b>{money(total-parts-f.mano_obra)}</b> · Antes de gastos generales</p>
+        <div className="nano-fields">{field('transporte','Transporte',true)}{field('insumos','Insumos',true)}{field('minutos','Minutos de trabajo',true)}{field('pagado','Abonos recibidos',true)}</div>
+        <p>{card.costo_final==null?'Contribución estimada':'Contribución sobre valor final'} <b>{money(total-parts-f.mano_obra-f.insumos-f.transporte)}</b> · Antes de gastos generales</p>
         {field('factura','Referencia de factura Alegra')}
       </section>
       <section><h4>Entrega y soportes</h4>

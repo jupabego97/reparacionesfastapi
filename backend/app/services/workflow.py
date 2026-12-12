@@ -131,6 +131,7 @@ def _move_card_status(
     new_status: str,
     user: User | None,
     *,
+    guided: bool = False,
     notify: bool = True,
     client_ip: str | None = None,
 ) -> str | None:
@@ -143,6 +144,17 @@ def _move_card_status(
     old_status = card.status
     if old_status == new_status:
         return None
+
+    if not guided and new_status in ("para_entregar", "listos") and old_status != "listos":
+        from app.services.operations import Ops
+        from app.services.workshop import File
+
+        op = db.get(Ops, card.id)
+        sheet = db.get(File, card.id)
+        if (op and (op.data.get("phase") or op.data.get("tasks"))) or (
+            sheet and sheet.decision in ("pendiente", "rechazada")
+        ):
+            raise HTTPException(409, "Usa Operación para verificar y avanzar esta orden.")
 
     _check_allowed_transition(db, card, new_status)
     _check_required_fields_for_column(db, card, new_status)

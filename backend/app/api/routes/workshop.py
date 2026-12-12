@@ -78,6 +78,13 @@ def save(number: int, change: Change, db: Session = Depends(get_db), user: User 
         f.decision, f.link, f.decided, f.expires = "borrador", None, None, None
     f.data = data
     f.serial = change.ficha.serial.upper() or None
+    from app.services.operations import Ops, identities
+    op = db.get(Ops, number)
+    if not op:
+        op = Ops(card_id=number, version=0, data={})
+        db.add(op)
+    op.data = {**op.data, **identities(db, card, f)}
+    op.version += 1
     commit(db, f, card, user, "expediente")
     return read(number, db, user)
 

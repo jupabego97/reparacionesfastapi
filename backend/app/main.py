@@ -209,7 +209,8 @@ def create_app() -> FastAPI:
 
     from fastapi.staticfiles import StaticFiles
 
-    from app.api.routes import workshop
+    from app.api.routes import operations, workshop
+    app.include_router(operations.router)
     app.include_router(workshop.router)
     if Path("dist/index.html").is_file():
         app.mount("/", StaticFiles(directory="dist", html=True), name="nano")

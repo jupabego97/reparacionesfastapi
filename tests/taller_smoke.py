@@ -16,13 +16,16 @@ with sync_playwright() as pw:
     page.get_by_label("Usuario", exact=True).fill("operador_ci")
     page.get_by_label("Contraseña", exact=True).fill(os.environ["DEFAULT_ADMIN_PASSWORD"])
     page.get_by_role("button", name="Entrar al taller").click()
-    expect(page.get_by_text("Historial completo", exact=True)).to_be_visible()
+    expect(page.get_by_text("Operación del taller", exact=True)).to_be_visible()
     try:
         page.get_by_text("Cliente simulado", exact=True).first.click()
     except Exception:
         print(page.locator("body").inner_text()[:1400])
         raise
-    page.get_by_role("button", name="Taller", exact=True).click()
+    page.get_by_label("Estante, mesa o casillero").fill("A-03")
+    page.get_by_role("button", name="Registrar ubicación").click()
+    expect(page.get_by_text("Verifiqué en A-03")).to_be_visible()
+    page.get_by_text("Taller", exact=True).click()
     page.get_by_label("Número de serie").fill("SERIE-CI")
     page.get_by_label("Alcance del servicio").fill("Revisión de conectores")
     page.get_by_label("Total COP").fill("50000")

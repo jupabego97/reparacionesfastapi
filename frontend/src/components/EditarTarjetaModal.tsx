@@ -1,3 +1,4 @@
+import OrderDesk from '../ops/OrderDesk';
 import Workshop from './Workshop';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -16,7 +17,7 @@ interface Props {
   boardFilters?: BoardFilters;
 }
 
-type TabKey = 'taller' | 'info' | 'subtasks' | 'comments' | 'history' | 'photos';
+type TabKey = 'operacion' | 'taller' | 'info' | 'subtasks' | 'comments' | 'history' | 'photos';
 
 const PRIORIDADES = [
   { value: 'alta', label: 'Alta', color: '#ef4444' },
@@ -28,7 +29,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
   const qc = useQueryClient();
   const revision = useRef<string | undefined>(undefined);
   const [workDirty,setWorkDirty] = useState(false);
-  const [tab, setTab] = useState<TabKey>('info');
+  const [tab, setTab] = useState<TabKey>('operacion');
   const [showDelete, setShowDelete] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [remoteConflictDismissed, setRemoteConflictDismissed] = useState(0);
@@ -56,7 +57,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     }
   }, []);
 
-  const { data: tarjeta, isLoading: loadingTarjeta } = useQuery<TarjetaDetail>({
+  const { data: tarjeta, isLoading: loadingTarjeta, isError: failed } = useQuery<TarjetaDetail>({
     queryKey: ['tarjeta-detail', tarjetaId],
     queryFn: () => api.getTarjetaById(tarjetaId),
   });
@@ -367,10 +368,10 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
 
   return (
     <>
-      <div className="modal-overlay" onClick={requestClose} onKeyDown={handleKeyDown}>
-        <div className="modal-pro modal-lg" ref={modalRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="edit-tarjeta-title">
+      <div className="modal-overlay" onClick={requestClose} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();requestClose()}else handleKeyDown(e)}}>
+        <div className="modal-pro modal-lg op-detail" ref={modalRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="edit-tarjeta-title">
           <div className="modal-pro-header">
-            <h3 id="edit-tarjeta-title"><i className="fas fa-pen-fancy"></i> Editar Reparacion #{tarjetaId}</h3>
+            <h3 id="edit-tarjeta-title"><i className="fas fa-pen-fancy"></i> Orden #{tarjetaId} · {tarjeta?.nombre_propietario}</h3>
             <button className="modal-close" onClick={requestClose} aria-label="Cerrar"><i className="fas fa-times"></i></button>
           </div>
 
@@ -384,12 +385,13 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
             </div>
           )}
 
-          {loadingTarjeta || !tarjeta ? (
+          {failed ? <p role="alert">No se pudo cargar la orden. Comprueba el número y la conexión.</p> : loadingTarjeta || !tarjeta ? (
             <div className="modal-pro-body"><div className="app-loading"><div className="spinner-large"></div></div></div>
           ) : (
             <>
               <div className="modal-tabs">
                 {[
+                  { key: 'operacion', icon: 'fas fa-route', label: 'Operación', tooltip: 'Compromisos y custodia' },
                   { key: 'info', icon: 'fas fa-info-circle', label: 'Info', tooltip: 'Informacion y costos' },
                   { key: 'taller', icon: 'fas fa-toolbox', label: 'Taller', tooltip: 'Equipo, presupuesto y garantía' },
                   { key: 'subtasks', icon: 'fas fa-tasks', label: `Tareas (${subtasks.length})`, tooltip: 'Subtareas' },
@@ -399,12 +401,13 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
                 ].map(t => (
                   <button key={t.key} className={`modal-tab ${tab === t.key ? 'active' : ''}`}
                     onClick={() => setTab(t.key as TabKey)} data-tooltip={t.tooltip}>
-                    <i className={t.icon}></i> <span>{t.label}</span>
+                    <i aria-hidden="true" className={t.icon}></i> <span>{t.label}</span>
                   </button>
                 ))}
               </div>
 
               <div className="modal-pro-body">
+                <div hidden={tab !== 'operacion'}><OrderDesk id={tarjetaId} users={users}/></div>
                 <div hidden={tab !== 'taller'}><Workshop key={tarjetaId} card={tarjeta} dirty={setWorkDirty} /></div>
                 {tab === 'info' && (
                   <div className="edit-form">
@@ -668,7 +671,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
                 )}
               </div>
 
-              <div className="modal-pro-footer">
+              <div className="modal-pro-footer" hidden={tab==='operacion'||tab==='taller'}>
                 <button className="btn-delete" onClick={() => setShowDelete(true)}>
                   <i className="fas fa-trash"></i> Eliminar
                 </button>

@@ -5,7 +5,7 @@ La rama `feature/nano-v2` se publica como un solo servicio desde el Dockerfile d
 ## Operación
 
 - Usa la cuenta habitual. La V2 consulta y modifica las órdenes reales de la V1. Cambios desde V1 se vuelven a consultar cada minuto con la pestaña activa. La V1 puede requerir recarga para ver movimientos de V2.
-- El tablero inicial muestra órdenes abiertas y entregas de los últimos 14 días. Usa **Historial completo** o busca al cliente para incluir entregas anteriores. **Cargar más** amplía la consulta actual.
+- **Reparaciones** muestra órdenes abiertas y entregas de los últimos 14 días. Usa **Historial completo** o busca al cliente para incluir entregas anteriores. **Cargar más** amplía la consulta actual.
 - En una reparación entra a **Taller**. Registra marca, modelo y serie. Guarda el expediente para consultar otras visitas con esa serie. El historial por teléfono compara el valor registrado y puede agrupar a personas que comparten número. Cada lista muestra hasta 30 visitas.
 - Escribe la propuesta que leerá el cliente, el valor total y los días de garantía. Guarda la ficha. **Generar enlace privado** reemplaza el enlace anterior. Comparte el enlace por WhatsApp solo después de comprobar el número y el texto. No se envía nada automáticamente.
 - Quien tenga el enlace puede consultar el estado y responder una vez a la propuesta pendiente. El enlace dura siete días. Cambiar equipo, precio, garantía o propuesta reinicia la decisión y anula el enlace. Revocar el enlace detiene el acceso, conservando la decisión registrada. La respuesta acredita uso del enlace, no identidad ni firma digital.
@@ -13,11 +13,19 @@ La rama `feature/nano-v2` se publica como un solo servicio desde el Dockerfile d
 - Al entregar, registra pruebas y conformidad. Imprime un acta desde la pestaña Taller. Para un reingreso, crea una nueva orden y anota como origen el número de la anterior.
 - La consulta opcional a Gemini incluye marca, modelo, síntoma actual y los últimos cinco problemas del mismo serial. Revisa el texto antes de confirmar. La respuesta requiere validación técnica.
 
+## Rutina del equipo
+
+1. En **Inicio** abre los vencidos o filtra las órdenes sin responsable. En **Mi trabajo** cada persona ve sus compromisos ordenados por plazo. La primera acción se deduce de la columna y vence a las 18 h de Bogotá del día límite. Confirma el responsable y ajusta el plazo en **Operación**.
+2. Registra la ubicación y los accesorios. La etiqueta QR abre la orden interna con inicio de sesión. Usa **Custodia** para verificar físicamente los pendientes cada día. El QR es distinto del enlace temporal para clientes.
+3. Abre una orden en **Etapas** y avanza desde **Operación**. Las etapas de diagnóstico, autorización, repuesto, reparación y calidad comparten la columna de diagnóstico en V1. Las devoluciones requieren motivo. Para pasar de calidad a entrega documenta la prueba y las tres verificaciones. Completa las tareas adicionales antes del cierre. V1 sigue teniendo sus propias reglas y puede omitir estos controles.
+4. Al guardar la ficha o una operación se identifica al cliente por nombre y teléfono y al equipo por marca y serie. Los registros incompletos pueden quedar separados. No se reasignan expedientes antiguos en bloque.
+5. **Finanzas** resume para administración las entregas del período con expediente y valor final. Descuenta mano de obra, repuestos, insumos y transporte registrados. La contribución por hora incluye solo órdenes con minutos. El saldo excluye pagos desconocidos. El panel consulta órdenes abiertas, cierres de 30, 90 o 365 días y garantías vigentes.
+
 ## Despliegue y reversión
 
-Railway debe resolver `DATABASE_URL` desde el backend original. Reutiliza su secreto de sesión y configuración de almacenamiento mediante referencias, sin copiar valores al repositorio. En producción la aplicación requiere PostgreSQL y comprueba que exista `repair_cards`. El arranque crea únicamente `nano_v2_workshop` cuando falta. No ejecuta Alembic ni ajusta secuencias en producción.
+Railway debe resolver `DATABASE_URL` desde el backend original. Reutiliza su secreto de sesión y configuración de almacenamiento mediante referencias, sin copiar valores al repositorio. En producción la aplicación requiere PostgreSQL y comprueba que exista `repair_cards`. El arranque crea las tablas que falten entre `nano_v2_workshop`, `nano_ops_orders`, `nano_ops_directory` y `nano_ops_events`. No ejecuta Alembic ni ajusta secuencias en producción.
 
-El endpoint `/health/ready` informa disponibilidad de base y almacenamiento. Antes de revertir, conserva un respaldo. Para volver al flujo anterior, usa la URL original y detén solo el servicio V2. No elimines la tabla nueva. Las órdenes ya modificadas siguen en la base común. Al detener V2 dejan de funcionar sus enlaces.
+El endpoint `/health/ready` informa disponibilidad de base y almacenamiento. Antes de revertir, conserva un respaldo. Para volver al flujo anterior, usa la URL original y detén solo el servicio V2. Conserva las tablas nuevas. Las órdenes ya modificadas siguen en la base común. Al detener V2 dejan de funcionar sus enlaces.
 
 ## Pruebas
 

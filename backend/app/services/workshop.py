@@ -30,6 +30,8 @@ def ensure_schema(engine: Engine):
         table = File.__table__
         assert isinstance(table, Table)
         table.create(conn, checkfirst=True)
+        from app.services.operations import create_tables
+        create_tables(conn)
 
 
 class Part(BaseModel):
@@ -48,6 +50,10 @@ class Sheet(BaseModel):
     propuesta: str = Field(default="", max_length=1500)
     precio: int = Field(default=0, ge=0, le=1_000_000_000)
     mano_obra: int = Field(default=0, ge=0, le=1_000_000_000)
+    transporte: int = Field(default=0, ge=0, le=1_000_000_000)
+    insumos: int = Field(default=0, ge=0, le=1_000_000_000)
+    minutos: int = Field(default=0, ge=0, le=1000000)
+    pagado: int | None = Field(default=None, ge=0, le=1_000_000_000)
     garantia: int = Field(default=0, ge=0, le=3650)
     origen: int | None = Field(default=None, gt=0)
     repuestos: list[Part] = Field(default_factory=list, max_length=80)

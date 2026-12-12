@@ -1,3 +1,4 @@
+import '@fortawesome/fontawesome-free/css/all.min.css'
 import { Tracking } from './components/Workshop';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
@@ -6,6 +7,7 @@ import * as Sentry from '@sentry/react';
 import { AuthProvider } from './contexts/AuthContext';
 import App from './App';
 import './index.css';
+import './ops/ops.css';
 
 const sentryDsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 if (sentryDsn) {
