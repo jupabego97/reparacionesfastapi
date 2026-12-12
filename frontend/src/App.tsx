@@ -1,3 +1,5 @@
+import { Capacity } from './components/Workshop';
+import { patchBoards } from './utils/boardCache';
 import { useState, useEffect, lazy, Suspense, useCallback, useRef, useMemo } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
@@ -90,6 +92,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 };
 
 async function fetchBoardCards(params: {
+  recientes: boolean;
   cursor?: string;
   page?: number;
   search?: string;
@@ -159,7 +162,7 @@ export default function App() {
   const [operationalView, setOperationalView] = useState<OperationalViewId>('all');
   const [remoteEditRevision, setRemoteEditRevision] = useState(0);
   const [highlightCardIds, setHighlightCardIds] = useState<number[]>([]);
-  const boardFiltersRef = useRef(DEFAULT_FILTROS);
+  const [archive, setArchive] = useState(false);
   const editCardIdRef = useRef<number | null>(null);
 
   const [filtros, setFiltros] = useState(DEFAULT_FILTROS);
@@ -207,8 +210,8 @@ export default function App() {
   });
 
   const boardQueryKey = useMemo(
-    () => ['tarjetas-board', debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir] as const,
-    [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir],
+    () => ['tarjetas-board', debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive] as const,
+    [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive],
   );
   const {
     data: boardData,
@@ -222,6 +225,7 @@ export default function App() {
   } = useInfiniteQuery<TarjetasBoardResponse, Error, BoardInfiniteData, typeof boardQueryKey, BoardPageParam>({
     queryKey: boardQueryKey,
     queryFn: ({ pageParam }) => fetchBoardCards({
+      recientes: !archive && !debouncedSearch && !filtros.estado,
       cursor: typeof pageParam === 'string' ? pageParam : undefined,
       page: typeof pageParam === 'number' ? pageParam : undefined,
       search: debouncedSearch || undefined,
@@ -244,7 +248,8 @@ export default function App() {
       }
       return undefined;
     },
-    refetchOnWindowFocus: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     staleTime: 30_000, // 30s — socket events keep data fresh between refetches
     enabled: isAuthenticated,
   });
@@ -267,25 +272,6 @@ export default function App() {
     if (operationalView === 'all') return tarjetas;
     return tarjetas.filter(t => cardMatchesOperationalView(t, operationalView));
   }, [tarjetas, operationalView]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !hasNextPage || isFetchingNextPage) return;
-    const delayMs = (boardData?.pages?.length ?? 0) <= 1 ? 250 : 150;
-    const runFetch = () => {
-      fetchNextPage().catch(() => undefined);
-    };
-    let idleId: number | undefined;
-    let timerId: number | undefined;
-    if (typeof requestIdleCallback !== 'undefined') {
-      idleId = requestIdleCallback(runFetch, { timeout: delayMs });
-    } else {
-      timerId = window.setTimeout(runFetch, delayMs);
-    }
-    return () => {
-      if (idleId != null && typeof cancelIdleCallback !== 'undefined') cancelIdleCallback(idleId);
-      if (timerId != null) window.clearTimeout(timerId);
-    };
-  }, [isAuthenticated, hasNextPage, isFetchingNextPage, fetchNextPage, boardData?.pages?.length]);
 
   const { data: columnas = [] } = useQuery<KanbanColumn[]>({
     queryKey: ['columnas'],
@@ -420,7 +406,7 @@ export default function App() {
     reorderBufferRef.current = [];
     reorderTimerRef.current = null;
     if (!items.length) return;
-    qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyReorderPatch(old, items, boardFiltersRef.current));
+    patchBoards(qc, (old, filters) => applyReorderPatch(old, items, filters));
   }, [qc]);
 
   const columnTotals = useMemo(() => {
@@ -438,19 +424,6 @@ export default function App() {
     }
     return tarjetas.length;
   }, [operationalView, displayTarjetas.length, columnTotals, tarjetas.length]);
-
-  const activeBoardFilters = useMemo(() => ({
-    search: debouncedSearch,
-    estado: filtros.estado,
-    prioridad: filtros.prioridad,
-    asignado_a: filtros.asignado_a,
-    cargador: filtros.cargador,
-    tag: filtros.tag,
-  }), [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag]);
-
-  useEffect(() => {
-    boardFiltersRef.current = { ...filtros, search: debouncedSearch };
-  }, [filtros, debouncedSearch]);
 
   const displayColumnas = useMemo(
     () => columnas.map(c => (c.key === 'listos' ? { ...c, title: 'Entregados' } : c)),
@@ -488,6 +461,7 @@ export default function App() {
     s.on('connect', () => {
       refreshTriggered = false;
       setConnStatus('connected');
+      void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
     });
     s.on('disconnect', () => {
       if (!disposed) setConnStatus(s.active ? 'connecting' : 'disconnected');
@@ -526,8 +500,7 @@ export default function App() {
     s.on('tarjeta_creada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
       const card = unwrapSocketData(payload);
       if (!card?.id) return;
-      const filters = boardFiltersRef.current;
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, card, filters));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, card, filters));
       pulseCard(card.id);
       setToast({ msg: `Nueva reparación: ${card.nombre_propietario || 'Cliente'}`, type: 'info' });
       qc.invalidateQueries({ queryKey: ['notificaciones'] });
@@ -536,8 +509,7 @@ export default function App() {
     s.on('tarjeta_actualizada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
       const card = unwrapSocketData(payload);
       if (!card?.id) return;
-      const filters = boardFiltersRef.current;
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, card, filters));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, card, filters));
       if (editCardIdRef.current === card.id) {
         if (!wasRecentLocalCardUpdate(card.id)) {
           setRemoteEditRevision(v => v + 1);
@@ -636,7 +608,7 @@ export default function App() {
   const handleBlock = useCallback(async (id: number, reason: string) => {
     try {
       const updated = await api.blockTarjeta(id, reason);
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated, boardFiltersRef.current));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, updated, filters));
       setToast({ msg: 'Tarjeta bloqueada', type: 'info' });
     } catch {
       setToast({ msg: 'Error al bloquear', type: 'error' });
@@ -646,7 +618,7 @@ export default function App() {
   const handleUnblock = useCallback(async (id: number) => {
     try {
       const updated = await api.unblockTarjeta(id);
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated, boardFiltersRef.current));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, updated, filters));
       setToast({ msg: 'Tarjeta desbloqueada', type: 'success' });
     } catch {
       setToast({ msg: 'Error al desbloquear', type: 'error' });
@@ -657,7 +629,7 @@ export default function App() {
     if (!undoAction) return;
     try {
       const updated = await api.updateTarjeta(undoAction.cardId, { columna: undoAction.oldCol } as TarjetaUpdate);
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated as TarjetaBoardItem));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, updated as TarjetaBoardItem, filters));
       setUndoAction(null);
       setToast({ msg: 'Movimiento deshecho', type: 'success' });
     } catch {
@@ -876,6 +848,15 @@ export default function App() {
       <BusquedaFiltros filtros={filtros} onChange={f => { setOperationalView('all'); setFiltros(f); }} totalResults={totalFilteredResults} users={users} tags={allTags}
         columnas={displayColumnas.map(c => ({ key: c.key, title: c.title }))} />
 
+      <div className="nano-strip">
+        <Capacity />
+        <strong>NANO <span>/ Taller 02</span></strong>
+        <button type="button" aria-pressed={archive} onClick={() => setArchive(v => !v)}>
+          {archive ? 'Volver al taller' : 'Historial completo'}
+        </button>
+        <span>{archive || debouncedSearch || filtros.estado ? 'Todas las fechas' : 'Abiertas y entregas de los últimos 14 días'}</span>
+        {hasNextPage && <button type="button" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>Cargar más · {tarjetas.length} visibles</button>}
+      </div>
       {isFetchingNextPage && (
         <div className="board-loading-banner" role="status" aria-live="polite">
           <i className="fas fa-spinner fa-spin"></i> Cargando más tarjetas…
@@ -912,7 +893,7 @@ export default function App() {
             />
           ) : (
             <KanbanBoard columnas={displayColumnas} tarjetas={displayTarjetas}
-              boardFilters={activeBoardFilters}
+              
               columnTotals={columnTotals}
               kanbanRules={kanbanRules}
               highlightCardIds={highlightCardIds}
@@ -948,6 +929,7 @@ export default function App() {
           columns={displayColumnas}
           onClear={() => setSelectedIds([])}
           onDone={() => {
+            void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
             setSelectedIds([]);
             setSelectMode(false);
             setToast({ msg: 'Operacion en lote completada', type: 'success' });
@@ -988,7 +970,7 @@ export default function App() {
           <EditarTarjetaModal
             tarjetaId={editCardId}
             remoteEditRevision={remoteEditRevision}
-            boardFilters={activeBoardFilters}
+            
             onClose={() => setEditCardId(null)}
           />
         )}

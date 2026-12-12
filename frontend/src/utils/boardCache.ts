@@ -42,6 +42,7 @@ export function applyCardPatch(
 ): BoardInfiniteData | undefined {
   if (!data) return data;
 
+  if (card.eliminado) return removeCardPatch(data, card.id);
   const existing = findCardInBoard(data, card.id);
   const matches = !filters || cardMatchesBoardFilters(card, filters);
   const oldCol = existing?.columna;
@@ -159,4 +160,18 @@ export function applyActivityPatch(
       }),
     })),
   };
+}
+
+export function filtersForKey(key: readonly unknown[]): BoardFilters {
+  const [, search, estado, prioridad, asignado_a, cargador, tag] = key.map(v => String(v ?? ''));
+  return { search, estado, prioridad, asignado_a, cargador, tag };
+}
+
+export function patchBoards(
+  qc: import('@tanstack/react-query').QueryClient,
+  patch: (data: BoardInfiniteData, filters: BoardFilters) => BoardInfiniteData | undefined,
+) {
+  for (const [key, data] of qc.getQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] })) {
+    if (data) qc.setQueryData(key, patch(data, filtersForKey(key)));
+  }
 }

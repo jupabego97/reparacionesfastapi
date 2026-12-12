@@ -1,0 +1,20 @@
+.nano-strip,.nano-work footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 18px;font-size:13px;border-bottom:1px solid #8099ac38}
+.nano-strip strong{order:-1;letter-spacing:.04em}.nano-strip span{opacity:.78}.nano-strip button,.nano-work button{background:transparent;border:1px solid #8296a96b;color:inherit;padding:8px 13px;border-radius:10px;font-weight:600;cursor:pointer}
+.nano-strip button:hover,.nano-work button:hover,.nano-work .primary,.nano-strip button[aria-pressed=true]{background:#04665c;color:white}
+.nano-capacity summary,.nano-work summary{cursor:pointer;font-weight:600}.nano-capacity span{display:inline-block;margin-right:12px}
+.nano-work{font:15px/1.55 system-ui,sans-serif;color:#132e40;background:#f1f5f7;border-radius:18px;padding:12px;overflow-wrap:anywhere}
+.nano-hero{background:radial-gradient(ellipse at top right,#087a73,transparent 70%),#102e41;color:white;padding:24px;border-radius:14px}
+.nano-hero small{letter-spacing:.13em;font-size:11px;color:#a9efe3;font-weight:700}
+.nano-hero h3,.nano-hero h1{color:white;margin:8px 0;font-weight:700}
+.nano-hero strong{display:block;width:fit-content;font-size:13px;color:#adf7e8;background:#ffffff14;padding:5px 10px;border-radius:7px;margin-top:12px}
+.nano-work fieldset{min-width:0;border:0;padding:0;margin:0}.nano-work section,.nano-result{margin:10px 0 0;padding:18px;border-radius:14px;background:white;white-space:pre-line}
+.nano-work h4{font-size:17px;font-weight:700;margin:0 0 14px;color:#103e46}
+.nano-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+.nano-work label{display:block;font-size:13px;color:#47606d;font-weight:600;margin-bottom:10px}
+.nano-work input,.nano-work textarea{display:block;width:100%;font:16px/1.4 system-ui;border-radius:9px;border:1px solid #cedae0;background:#fcfefe;color:#122b36;margin-top:4px;padding:10px}
+.nano-work textarea{min-height:74px;resize:vertical}.nano-work button{font-size:14px;margin:6px 6px 6px 0}.nano-work button:disabled{opacity:.46;cursor:default}
+.nano-work details{margin:10px 0}.nano-work footer{background:white;position:sticky;bottom:0;justify-content:flex-end;border-radius:12px;box-shadow:0 -4px 14px #0a303813}
+.nano-public{max-width:540px;margin:6vh auto;padding:16px;max-height:88dvh;overflow:auto}
+.nano-print{display:none}
+@media print{body:has(.nano-print) *{visibility:hidden}.nano-print,.nano-print *{visibility:visible!important}.nano-print{display:block;position:fixed;inset:0;background:white;color:black;padding:2cm;white-space:pre-line}.nano-print p:last-child{margin-top:3cm}}
+@media(max-width:650px){.nano-strip{gap:6px;padding:6px 10px;font-size:12px}.nano-strip>span{display:none}.nano-work section{padding:12px}.nano-strip button{padding:6px}.nano-work{padding:5px}}

@@ -20,6 +20,11 @@ router = APIRouter(tags=["health"])
 @router.get("/")
 def root():
     """Railway healthcheck por defecto pega a `/`. No exponer datos, solo pistas de salud."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+    if Path("dist/index.html").is_file():
+        return FileResponse("dist/index.html", headers={"Cache-Control": "no-cache"})
     return {"service": "reparaciones-api", "health": "/health/live"}
 
 

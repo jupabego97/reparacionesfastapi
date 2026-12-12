@@ -440,6 +440,7 @@ export const api = {
     return res.json();
   },
   async getTarjetasBoard(params?: {
+    recientes?: boolean;
     page?: number;
     per_page?: number;
     per_column?: number;
@@ -462,6 +463,7 @@ export const api = {
     if (params?.page != null) search.set('page', String(params.page));
     if (params?.cursor) search.set('cursor', params.cursor);
     if (params?.per_page != null) search.set('per_page', String(params.per_page));
+    if (params?.recientes) search.set("recientes", "true");
     if (params?.per_column != null) search.set('per_column', String(params.per_column));
     const includeOpts: string[] = [];
     if (params?.includeImageThumb) includeOpts.push('image_thumb');
@@ -1007,3 +1009,12 @@ export interface CardTemplateItem {
   created_at: string;
 }
 
+
+export async function workshop<T>(path: string, payload?: unknown): Promise<T> {
+  const res = await fetchWithAuth(API_BASE + '/api/v2/' + path, {
+    method: payload === undefined ? 'GET' : 'POST', headers: jsonHeaders(),
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  await ensureOk(res);
+  return res.json();
+}

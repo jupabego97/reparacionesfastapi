@@ -1,10 +1,11 @@
+import Workshop from './Workshop';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { TarjetaBoardItem, TarjetaDetail, SubTask, CommentItem, Tag, UserInfo, TarjetaUpdate, TarjetaMediaItem, KanbanColumn, HistorialEntry, KanbanRules } from '../api/client';
 import { formatAuditAction, formatAuditDetails } from '../utils/auditLabels';
 import { formatRelativeTime } from '../utils/formatRelativeTime';
-import { applyCardPatch, markLocalCardUpdate, type BoardInfiniteData } from '../utils/boardCache';
+import { patchBoards, applyCardPatch, markLocalCardUpdate, type BoardInfiniteData } from '../utils/boardCache';
 import { canMoveToColumn, type BoardFilters } from '../utils/boardMoves';
 import ConfirmModal from './ConfirmModal';
 
@@ -15,7 +16,7 @@ interface Props {
   boardFilters?: BoardFilters;
 }
 
-type TabKey = 'info' | 'subtasks' | 'comments' | 'history' | 'photos';
+type TabKey = 'taller' | 'info' | 'subtasks' | 'comments' | 'history' | 'photos';
 
 const PRIORIDADES = [
   { value: 'alta', label: 'Alta', color: '#ef4444' },
@@ -23,7 +24,7 @@ const PRIORIDADES = [
   { value: 'baja', label: 'Baja', color: '#22c55e' },
 ];
 
-export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevision = 0, boardFilters }: Props) {
+export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevision = 0 }: Props) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<TabKey>('info');
   const [showDelete, setShowDelete] = useState(false);
@@ -124,8 +125,8 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     qc.setQueryData<TarjetaDetail>(['tarjeta-detail', tarjetaId], current => (
       current ? { ...current, ...updated } : updated as TarjetaDetail
     ));
-    qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated, boardFilters));
-  }, [qc, tarjetaId, boardFilters]);
+    patchBoards(qc, (old, filters) => applyCardPatch(old, updated, filters));
+  }, [qc, tarjetaId]);
 
   // Card-specific data — only fetch when the relevant tab is active
   const { data: subtasks = [], refetch: refetchSubtasks } = useQuery({
@@ -379,6 +380,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
               <div className="modal-tabs">
                 {[
                   { key: 'info', icon: 'fas fa-info-circle', label: 'Info', tooltip: 'Informacion y costos' },
+                  { key: 'taller', icon: 'fas fa-toolbox', label: 'Taller', tooltip: 'Equipo, presupuesto y garantía' },
                   { key: 'subtasks', icon: 'fas fa-tasks', label: `Tareas (${subtasks.length})`, tooltip: 'Subtareas' },
                   { key: 'comments', icon: 'fas fa-comments', label: `Comentarios (${comments.length})`, tooltip: 'Comentarios' },
                   { key: 'history', icon: 'fas fa-history', label: 'Historial', tooltip: 'Historial' },
@@ -392,6 +394,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
               </div>
 
               <div className="modal-pro-body">
+                <div hidden={tab !== 'taller'}><Workshop key={tarjetaId} card={tarjeta} /></div>
                 {tab === 'info' && (
                   <div className="edit-form">
                     <div className="form-row">

@@ -1,3 +1,4 @@
+import { filtersForKey } from '../utils/boardCache';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { DndContext, pointerWithin, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors, DragOverlay, useDroppable } from '@dnd-kit/core';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -151,7 +152,6 @@ function VirtualizedColumnList({
 export default function KanbanBoard({
   columnas,
   tarjetas,
-  boardFilters,
   columnTotals,
   kanbanRules,
   onEdit,
@@ -196,8 +196,9 @@ export default function KanbanBoard({
         snapshot = queryClient.getQueriesData({ queryKey: ['tarjetas-board'] }) as [unknown, unknown][];
         await queryClient.cancelQueries({ queryKey: ['tarjetas-board'] });
         const byId = new Map(items.map(i => [i.id, i]));
-        const filters = boardFilters;
+
         for (const [key] of snapshot) {
+          const filters = filtersForKey(key as readonly unknown[]);
           queryClient.setQueryData(key as Parameters<typeof queryClient.setQueryData>[0], (old: unknown) => {
             if (!old || typeof old !== 'object') return old;
             const data = old as { pages?: { tarjetas?: TarjetaBoardItem[] }[]; pageParams?: unknown[] };

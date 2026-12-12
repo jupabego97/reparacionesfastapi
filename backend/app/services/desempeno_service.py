@@ -5,6 +5,7 @@ Los tiempos se reconstruyen desde status_history y descuentan bloqueos.
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from statistics import median
@@ -292,6 +293,7 @@ def compute_desempeno(
     repair_events: list[tuple[int, int, datetime]] = []
     all_cycle_hours: list[float] = []
 
+    unique_repairs: set[int] = set()
     for event in events_in_range:
         card = cards_by_id.get(event.tarjeta_id)
         actor_id = _actor_id(event, card)
@@ -320,6 +322,7 @@ def compute_desempeno(
             if day_row:
                 day_row["diagnosticadas"] += 1
         elif event.new_status == "para_entregar":
+            unique_repairs.add(event.tarjeta_id)
             bucket["reparadas"] += 1
             if day_row:
                 day_row["reparadas"] += 1
@@ -338,8 +341,7 @@ def compute_desempeno(
             priority = (card.priority if card else "media") or "media"
             if priority in bucket["por_prioridad"]:
                 bucket["por_prioridad"][priority] += 1
-            if card and card.final_cost:
-                bucket["valor_cobrado"] = round(bucket["valor_cobrado"] + float(card.final_cost), 2)
+
             if include_cierres:
                 bucket["cierres"].append({
                     "tarjeta_id": event.tarjeta_id,
@@ -352,6 +354,18 @@ def compute_desempeno(
             bucket["retrabajo"] += 1
             if day_row:
                 day_row["retrabajo"] += 1
+
+    for closure, closed_card in closed_in_period.values():
+        actor = tech_bucket(_actor_id(closure, closed_card), closure.changed_by_name)
+        try:
+            snapshot = json.loads(closure.details or "{}")
+        except ValueError:
+            snapshot = {}
+        amount = snapshot.get("importe") if isinstance(snapshot, dict) else None
+        if isinstance(amount, (int, float)):
+            actor["valor_cobrado"] = round(actor["valor_cobrado"] + amount, 2)
+        else:
+            actor["sin_importe_historico"] = actor.get("sin_importe_historico", 0) + 1
 
     for comment in comments_in_range:
         actor_id = comment.user_id or UNASSIGNED_KEY
@@ -452,6 +466,8 @@ def compute_desempeno(
         "dias": (end_day - start_day).days + 1,
         "tecnico_id": tecnico_id,
         "resumen": resumen,
+        "equipos_reparados": len(unique_repairs),
+        "equipos_entregados": len(closed_in_period),
         "tecnicos": tecnicos,
         "por_dia": [daily[key] for key in sorted(daily)],
         "generado_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"),

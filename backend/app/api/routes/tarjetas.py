@@ -10,15 +10,14 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
-from sqlalchemy import and_, asc, case, delete, desc, exists, func, insert, or_, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import and_, asc, case, delete, desc, exists, func, insert, or_, select
 from sqlalchemy.orm import Session, defer
 
 from app.core.cache import invalidate_stats
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.limiter import limiter
-from app.models.kanban import Comment, KanbanColumn, SubTask, Tag, repair_card_tags
+from app.models.kanban import Comment, SubTask, Tag, repair_card_tags
 from app.models.repair_card import RepairCard, RepairCardMedia, StatusHistory
 from app.models.user import User
 from app.schemas.tarjeta import (
@@ -37,7 +36,6 @@ from app.services.audit_service import (
     ACTION_PRIORITY_CHANGED,
     ACTION_REORDERED,
     ACTION_RESTORED,
-    ACTION_STATUS_CHANGED,
     ACTION_TAG_ADDED,
     ACTION_UNBLOCKED,
     ACTION_UPDATED,
@@ -45,7 +43,7 @@ from app.services.audit_service import (
     record_card_audit,
 )
 from app.services.auth_service import get_current_user, get_current_user_optional, require_role
-from app.services.notification_service import notificar_cambio_estado
+from app.services.workflow import _calcular_dias_en_columna, _check_wip_limit, _move_card_status
 from app.services.storage_service import get_storage_service
 from app.socket_events import sio
 
@@ -55,164 +53,6 @@ CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma
 MAX_MEDIA_PER_CARD = 10
 MAX_MEDIA_SIZE_BYTES = 8 * 1024 * 1024
 ALLOWED_MEDIA_MIME = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
-
-# Map status to the date field that tracks when the card entered that status
-_STATUS_DATE_FIELDS = {
-    "ingresado": "ingresado_date",
-    "diagnosticada": "diagnosticada_date",
-    "para_entregar": "para_entregar_date",
-    "listos": "entregados_date",
-}
-
-
-def _calcular_dias_en_columna(card: RepairCard) -> int:
-    """Calculate days a card has been in its current column."""
-    now = datetime.now(UTC)
-    field = _STATUS_DATE_FIELDS.get(card.status)
-    if field:
-        dt = getattr(card, field, None)
-        if dt:
-            # Handle both naive and aware datetimes from DB
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
-            return (now - dt).days
-    return 0
-
-
-def _apply_status_transition(card: RepairCard, new_status: str) -> None:
-    """Apply date fields for a status transition."""
-    if new_status == "diagnosticada" and not card.diagnosticada_date:
-        card.diagnosticada_date = datetime.now(UTC)
-    elif new_status == "para_entregar" and not card.para_entregar_date:
-        card.para_entregar_date = datetime.now(UTC)
-    elif new_status == "listos" and not card.entregados_date:
-        card.entregados_date = datetime.now(UTC)
-
-
-def _get_valid_statuses(db: Session) -> list[str]:
-    """Obtiene estados válidos de las columnas configuradas."""
-    cols = db.query(KanbanColumn.key).order_by(KanbanColumn.position).all()
-    if cols:
-        return [c[0] for c in cols]
-    return ["ingresado", "diagnosticada", "para_entregar", "listos"]
-
-
-def _check_wip_limit(db: Session, column_key: str, exclude_card_id: int | None = None) -> None:
-    """Check WIP limit for a column. Raises HTTPException if exceeded."""
-    col = db.query(KanbanColumn).filter(KanbanColumn.key == column_key).first()
-    if col and col.wip_limit:
-        q = db.query(RepairCard).filter(
-            RepairCard.status == column_key,
-            RepairCard.deleted_at.is_(None),
-        )
-        if exclude_card_id:
-            q = q.filter(RepairCard.id != exclude_card_id)
-        # Lock rows in destination column to reduce WIP race under concurrency.
-        try:
-            q = q.with_for_update()
-        except Exception:
-            pass
-        if q.count() >= col.wip_limit:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Límite WIP alcanzado en '{col.title}' ({col.wip_limit} máximo)"
-            )
-
-
-def _ensure_not_blocked(card: RepairCard) -> None:
-    if card.blocked_at is not None:
-        reason = (card.blocked_reason or "").strip()
-        detail = f"Tarjeta bloqueada{f': {reason}' if reason else ''}"
-        raise HTTPException(status_code=400, detail=detail)
-
-
-def _required_field_ok(card: RepairCard, field: str) -> bool:
-    checks: dict[str, bool] = {
-        "nombre_propietario": bool((card.owner_name or "").strip()),
-        "problema": bool((card.problem or "").strip()) and (card.problem or "").strip() != "Sin descripción",
-        "whatsapp": bool((card.whatsapp_number or "").strip()),
-        "diagnosticada": card.diagnosticada_date is not None,
-        "costo_estimado": card.estimated_cost is not None,
-        "notas_tecnicas": bool((card.technical_notes or "").strip()),
-        "asignado_a": card.assigned_to is not None,
-    }
-    return checks.get(field, True)
-
-
-def _check_required_fields_for_column(db: Session, card: RepairCard, column_key: str) -> None:
-    col = db.query(KanbanColumn).filter(KanbanColumn.key == column_key).first()
-    if not col or not col.required_fields:
-        return
-    try:
-        required = json.loads(col.required_fields)
-    except (json.JSONDecodeError, TypeError):
-        return
-    if not isinstance(required, list):
-        return
-    missing = [f for f in required if isinstance(f, str) and not _required_field_ok(card, f)]
-    if missing:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Faltan campos requeridos para '{column_key}': {', '.join(missing)}",
-        )
-
-
-def _check_allowed_transition(db: Session, card: RepairCard, new_status: str) -> None:
-    if card.status == new_status:
-        return
-    col = db.query(KanbanColumn).filter(KanbanColumn.key == card.status).first()
-    if not col or not col.allowed_destinations:
-        return
-    try:
-        allowed = json.loads(col.allowed_destinations)
-    except (json.JSONDecodeError, TypeError):
-        return
-    if isinstance(allowed, list) and allowed and new_status not in allowed:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Transición no permitida: {card.status} → {new_status}",
-        )
-
-
-def _move_card_status(
-    db: Session,
-    card: RepairCard,
-    new_status: str,
-    user: User | None,
-    *,
-    notify: bool = True,
-    client_ip: str | None = None,
-) -> str | None:
-    """Aplica cambio de columna con reglas Kanban. Retorna old_status si hubo cambio."""
-    _ensure_not_blocked(card)
-    valid_statuses = _get_valid_statuses(db)
-    if new_status not in valid_statuses:
-        raise HTTPException(status_code=400, detail=f"Estado no válido. Permitidos: {valid_statuses}")
-
-    old_status = card.status
-    if old_status == new_status:
-        return None
-
-    _check_allowed_transition(db, card, new_status)
-    _check_required_fields_for_column(db, card, new_status)
-    _check_wip_limit(db, new_status, exclude_card_id=card.id)
-
-    record_card_audit(
-        db,
-        tarjeta_id=card.id,
-        action=ACTION_STATUS_CHANGED,
-        old_status=old_status,
-        new_status=new_status,
-        client_ip=client_ip,
-        user=user,
-    )
-    if notify:
-        notificar_cambio_estado(db, card, old_status, new_status)
-
-    card.status = new_status
-    _apply_status_transition(card, new_status)
-    return old_status
-
 
 def _column_totals_map(db: Session, filter_clauses: list) -> dict[str, int]:
     stmt = select(RepairCard.status, func.count()).group_by(RepairCard.status)
@@ -637,6 +477,7 @@ def get_tarjetas(
     fecha_desde: str | None = Query(None),
     fecha_hasta: str | None = Query(None),
     cargador: str | None = Query(None),
+    recientes: bool = Query(False),
     include_deleted: bool = Query(False),
     view: str | None = Query(None),
     mode: str | None = Query(None),
@@ -731,6 +572,10 @@ def get_tarjetas(
             tag=tag,
         )
 
+        if recientes:
+            recent = or_(RepairCard.status != "listos", RepairCard.entregados_date >= datetime.now(UTC) - timedelta(days=14))
+            filter_clauses.append(recent)
+            q = q.filter(recent)
         if fast_mode:
             use_cursor = not orden_por or orden_por == "posicion"
             cursor_id: int | None = None
@@ -908,6 +753,7 @@ async def create_tarjeta(
         from datetime import time
         due_dt = datetime.combine(fecha_limite, time.min)
 
+    _check_wip_limit(db, "ingresado")
     # Legacy image field (compat) + optional media_v2 bootstrap
     imagen_url = data.imagen_url
     uploaded_media_bootstrap: dict | None = None
@@ -946,59 +792,41 @@ async def create_tarjeta(
         assigned_name=assigned_name,
         estimated_cost=data.costo_estimado,
     )
-    db.add(t)
     try:
-        db.commit()
-        db.refresh(t)
-    except IntegrityError as e:
-        db.rollback()
-        dialect = db.get_bind().dialect.name
-        if dialect == "postgresql" and ("UniqueViolation" in str(e) or "duplicate" in str(e).lower()):
-            try:
-                db.execute(text(
-                    "SELECT setval('repair_cards_id_seq', COALESCE((SELECT MAX(id) FROM repair_cards), 1), true);"
-                ))
-                db.commit()
-                db.add(t)
-                db.commit()
-                db.refresh(t)
-            except Exception as exc:
-                db.rollback()
-                raise HTTPException(status_code=500, detail="Error de secuencia de IDs") from exc
-        else:
-            raise HTTPException(status_code=500, detail="Error de integridad al crear tarjeta") from e
+        db.add(t)
+        db.flush()
+        for tag_id in dict.fromkeys(data.tags or []):
+            db.execute(insert(repair_card_tags).values(repair_card_id=t.id, tag_id=tag_id))
+        if uploaded_media_bootstrap:
+            db.add(RepairCardMedia(
+                tarjeta_id=t.id,
+                storage_key=uploaded_media_bootstrap.get("storage_key"),
+                url=uploaded_media_bootstrap["url"],
+                thumb_url=uploaded_media_bootstrap["url"],
+                position=0,
+                is_cover=True,
+                mime_type="image/jpeg",
+            ))
 
-    if data.tags:
-        for tag_id in data.tags:
-            try:
-                db.execute(insert(repair_card_tags).values(repair_card_id=t.id, tag_id=tag_id))
-            except Exception:
-                pass
-        db.commit()
 
-    if uploaded_media_bootstrap:
-        db.add(RepairCardMedia(
+        client_ip = get_client_ip(request)
+        record_card_audit(
+            db,
             tarjeta_id=t.id,
-            storage_key=uploaded_media_bootstrap.get("storage_key"),
-            url=uploaded_media_bootstrap["url"],
-            thumb_url=uploaded_media_bootstrap["url"],
-            position=0,
-            is_cover=True,
-            mime_type="image/jpeg",
-        ))
-        db.commit()
+            action=ACTION_CREATED,
+            old_status=None,
+            new_status=t.status,
+            client_ip=client_ip,
+            user=user,
+        )
 
-    client_ip = get_client_ip(request)
-    record_card_audit(
-        db,
-        tarjeta_id=t.id,
-        action=ACTION_CREATED,
-        old_status=None,
-        new_status=t.status,
-        client_ip=client_ip,
-        user=user,
-    )
-    db.commit()
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        if uploaded_media_bootstrap:
+            storage.delete_image(uploaded_media_bootstrap["url"])
+        raise
 
     invalidate_stats()
 
@@ -1065,11 +893,8 @@ async def update_tarjeta(
     # Tags
     if "tags" in upd and upd["tags"] is not None:
         db.execute(delete(repair_card_tags).where(repair_card_tags.c.repair_card_id == t.id))
-        for tag_id in upd["tags"]:
-            try:
-                db.execute(insert(repair_card_tags).values(repair_card_id=t.id, tag_id=tag_id))
-            except Exception:
-                pass
+        for tag_id in dict.fromkeys(upd["tags"]):
+            db.execute(insert(repair_card_tags).values(repair_card_id=t.id, tag_id=tag_id))
 
     # Cambio de estado
     if "columna" in upd:
@@ -1117,7 +942,7 @@ async def batch_update_positions(
 
     try:
         item_ids = [item.id for item in data.items]
-        lock_q = db.query(RepairCard).filter(RepairCard.id.in_(item_ids))
+        lock_q = db.query(RepairCard).filter(RepairCard.id.in_(item_ids), RepairCard.deleted_at.is_(None)).order_by(RepairCard.id)
         try:
             locked_cards = lock_q.with_for_update().all()
         except Exception:
@@ -1173,7 +998,11 @@ async def batch_operations(
     user: User = Depends(get_current_user),
 ):
     """Operaciones en lote sobre múltiples tarjetas."""
-    cards = db.query(RepairCard).filter(RepairCard.id.in_(data.ids)).all()
+    cards = db.query(RepairCard).filter(
+        RepairCard.id.in_(data.ids), RepairCard.deleted_at.is_(None)
+    ).order_by(RepairCard.id).with_for_update().all()
+    if cards and len(cards) != len(set(data.ids)):
+        raise HTTPException(409, "El lote cambió. Actualice el tablero.")
     if not cards:
         raise HTTPException(status_code=404, detail="No cards found")
 
@@ -1255,6 +1084,9 @@ async def batch_operations(
     result = _enrich_batch(refreshed, db)
     try:
         for r in result:
+            if data.action == "delete":
+                await sio.emit("tarjeta_eliminada", {"event_version": 1, "data": {"id": r["id"]}})
+                continue
             await sio.emit("tarjeta_actualizada", {"event_version": 1, "data": r})
     except Exception:
         pass
@@ -1306,6 +1138,7 @@ async def restore_tarjeta(
     if not t:
         raise HTTPException(status_code=404, detail="Tarjeta no encontrada")
     client_ip = get_client_ip(request)
+    _check_wip_limit(db, t.status, t.id)
     t.deleted_at = None
     record_card_audit(
         db,
