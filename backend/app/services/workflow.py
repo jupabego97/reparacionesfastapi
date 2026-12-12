@@ -40,7 +40,7 @@ def _apply_status_transition(card: RepairCard, new_status: str) -> None:
         card.diagnosticada_date = datetime.now(UTC)
     elif new_status == "para_entregar" and not card.para_entregar_date:
         card.para_entregar_date = datetime.now(UTC)
-    elif new_status == "listos" and not card.entregados_date:
+    elif new_status == "listos":
         card.entregados_date = datetime.now(UTC)
 
 

@@ -75,8 +75,7 @@ describe('local card updates', () => {
 
 it('retira las eliminadas incluso si llegan como actualización', () => {
   const item = card({id:42,columna:'ingresado'})
-  const page = {tarjetas:[item],column_totals:{ingresado:1}} as TarjetasBoardResponse
-  const data = applyCardPatch({pages:[page],pageParams:[undefined]}, {...item,eliminado:true})
+  const data = applyCardPatch(board([item],{ingresado:1}), {...item,eliminado:true})
   expect(data?.pages[0].tarjetas).toHaveLength(0)
   expect(data?.pages[0].column_totals?.ingresado).toBe(0)
 })

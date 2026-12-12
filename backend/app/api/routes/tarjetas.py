@@ -808,7 +808,6 @@ async def create_tarjeta(
                 mime_type="image/jpeg",
             ))
 
-
         client_ip = get_client_ip(request)
         record_card_audit(
             db,
