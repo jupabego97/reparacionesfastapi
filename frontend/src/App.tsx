@@ -461,12 +461,14 @@ export default function App() {
     });
     let disposed = false;
     let refreshTriggered = false;
+    let connectedBefore = false;
     const showReconnecting = () => setConnStatus('connecting');
 
     s.on('connect', () => {
       refreshTriggered = false;
       setConnStatus('connected');
-      void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
+      if (connectedBefore) void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
+      connectedBefore = true;
     });
     s.on('disconnect', () => {
       if (!disposed) setConnStatus(s.active ? 'connecting' : 'disconnected');
@@ -901,7 +903,7 @@ export default function App() {
             />
           ) : (
             <KanbanBoard columnas={displayColumnas} tarjetas={displayTarjetas}
-              
+
               columnTotals={columnTotals}
               kanbanRules={kanbanRules}
               highlightCardIds={highlightCardIds}
@@ -978,7 +980,7 @@ export default function App() {
           <EditarTarjetaModal
             tarjetaId={editCardId}
             remoteEditRevision={remoteEditRevision}
-            
+
             onClose={() => setEditCardId(null)}
           />
         )}

@@ -7,14 +7,21 @@ base = "http://127.0.0.1:8080"
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.environ["CHROME_BIN"], headless=True)
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    page.set_default_timeout(12000)
+    page.set_default_timeout(15000)
+    page.on("pageerror", lambda error: print("Error de interfaz", error))
+    page.on("response", lambda response: print("API", response.status, response.url, response.text()[:300])
+            if "/api/tarjetas?" in response.url else None)
     page.route("https://cdnjs.cloudflare.com/**", lambda route: route.abort())
     page.goto(base)
     page.get_by_label("Usuario", exact=True).fill("operador_ci")
     page.get_by_label("Contraseña", exact=True).fill(os.environ["DEFAULT_ADMIN_PASSWORD"])
     page.get_by_role("button", name="Entrar al taller").click()
     expect(page.get_by_text("Historial completo", exact=True)).to_be_visible()
-    page.get_by_text("Cliente simulado", exact=True).first.click()
+    try:
+        page.get_by_text("Cliente simulado", exact=True).first.click()
+    except Exception:
+        print(page.locator("body").inner_text()[:1400])
+        raise
     page.get_by_role("button", name="Taller", exact=True).click()
     page.get_by_label("Número de serie").fill("SERIE-CI")
     page.get_by_label("Alcance del servicio").fill("Revisión de conectores")

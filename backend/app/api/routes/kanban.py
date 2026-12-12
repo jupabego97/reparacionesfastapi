@@ -3,6 +3,7 @@ import json
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -68,7 +69,13 @@ def _ensure_default_columns(db: Session) -> None:
     if db.query(KanbanColumn).count() == 0:
         for col_data in DEFAULT_COLUMNS:
             db.add(KanbanColumn(**col_data))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            keys = {col.key for col in db.query(KanbanColumn).all()}
+            if not all(c["key"] in keys for c in DEFAULT_COLUMNS):
+                raise
 
 
 @router.get("/kanban/rules")

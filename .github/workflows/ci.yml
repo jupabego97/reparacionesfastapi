@@ -69,10 +69,22 @@ jobs:
         run: npm run build
 
   navegador:
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tester
+          POSTGRES_PASSWORD: local_test
+          POSTGRES_DB: nano_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tester -d nano_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      DATABASE_URL: sqlite:///./taller_ci.db
+      DATABASE_URL: postgresql+psycopg2://tester:local_test@127.0.0.1:5432/nano_ci
       ENVIRONMENT: development
       DEFAULT_ADMIN_USERNAME: operador_ci
       DEFAULT_ADMIN_PASSWORD: efimera-ci-12345
@@ -90,6 +102,7 @@ jobs:
       - name: Taller de escritorio y aprobación móvil con datos simulados
         run: |
           cd backend
+          python -c "from app.main import Base, engine; from app.core.database import SessionLocal; from app.api.routes.kanban import _ensure_default_columns; Base.metadata.create_all(engine); _ensure_default_columns(SessionLocal())"
           python -m uvicorn app.socket_app:socket_app --host 127.0.0.1 --port 8080 &
           trap 'kill $!' EXIT
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health/live
