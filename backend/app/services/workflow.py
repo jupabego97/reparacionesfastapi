@@ -46,9 +46,9 @@ def _apply_status_transition(card: RepairCard, new_status: str) -> None:
 
 def _get_valid_statuses(db: Session) -> list[str]:
     """Obtiene estados válidos de las columnas configuradas."""
-    cols = db.query(KanbanColumn.key).order_by(KanbanColumn.position).all()
+    cols = db.query(KanbanColumn).order_by(KanbanColumn.position).all()
     if cols:
-        return [c[0] for c in cols]
+        return [str(c.key) for c in cols]
     return ["ingresado", "diagnosticada", "para_entregar", "listos"]
 
 
@@ -95,7 +95,7 @@ def _check_required_fields_for_column(db: Session, card: RepairCard, column_key:
     if not col or not col.required_fields:
         return
     try:
-        required = json.loads(col.required_fields)
+        required = json.loads(str(col.required_fields))
     except (json.JSONDecodeError, TypeError):
         return
     if not isinstance(required, list):
@@ -115,7 +115,7 @@ def _check_allowed_transition(db: Session, card: RepairCard, new_status: str) ->
     if not col or not col.allowed_destinations:
         return
     try:
-        allowed = json.loads(col.allowed_destinations)
+        allowed = json.loads(str(col.allowed_destinations))
     except (json.JSONDecodeError, TypeError):
         return
     if isinstance(allowed, list) and allowed and new_status not in allowed:

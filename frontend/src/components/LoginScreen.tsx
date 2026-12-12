@@ -42,6 +42,7 @@ export default function LoginScreen() {
           <p>Servicio técnico · Taller V2</p>
         </div>
 
+        {error && <div role="alert" className="login-error">{error}</div>}
         <form onSubmit={handleSubmit} className="login-form">
           <div className="form-group">
             <label><i className="fas fa-user"></i> Usuario</label>

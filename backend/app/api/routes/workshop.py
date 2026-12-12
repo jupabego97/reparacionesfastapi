@@ -2,14 +2,14 @@
 import json
 import os
 import secrets
-from datetime import datetime, timedelta
-from typing import Literal, cast
+from datetime import timedelta
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.core.database import get_db
 from app.models.repair_card import RepairCard
@@ -47,7 +47,7 @@ def commit(db, file, card, user, action):
 
 @router.get("/carga")
 def capacity(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    q = db.query(RepairCard.assigned_to, func.count(RepairCard.id)).filter(
+    q: Query = db.query(RepairCard.assigned_to, func.count(RepairCard.id)).filter(
         RepairCard.deleted_at.is_(None), RepairCard.status != "listos"
     ).group_by(RepairCard.assigned_to)
     counts = dict(q.all())
@@ -61,7 +61,7 @@ def read(number: int, db: Session = Depends(get_db), user: User = Depends(get_cu
     card = get_card(db, number)
     f = db.get(File, number)
     sheet = Sheet.model_validate(f.data if f else {})
-    end = cast(datetime, card.entregados_date) + timedelta(days=sheet.garantia) if card.entregados_date and sheet.garantia else None
+    end = card.entregados_date + timedelta(days=sheet.garantia) if card.entregados_date and sheet.garantia else None
     return {"revision": f.revision if f else 0, "ficha": sheet, "decision": f.decision if f else "borrador",
             "decidida": f.decided if f else None, "garantia_hasta": end.date() if end else None,
             "historial": history(db, card, f.serial if f else None)}

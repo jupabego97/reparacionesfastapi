@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import JSON, DateTime, Engine, ForeignKey, Integer, String, Table, inspect
-from sqlalchemy.orm import Mapped, Session, mapped_column
+from sqlalchemy.orm import Mapped, Query, Session, mapped_column
 
 from app.core.database import Base
 from app.models.repair_card import RepairCard
@@ -81,7 +81,7 @@ def current(db: Session, number: int, revision: int) -> File:
 
 
 def history(db: Session, card: RepairCard, serial: str | None):
-    query = db.query(RepairCard.id, RepairCard.start_date, RepairCard.problem, RepairCard.status)
+    query: Query = db.query(RepairCard.id, RepairCard.start_date, RepairCard.problem, RepairCard.status)
     query = query.filter(RepairCard.deleted_at.is_(None), RepairCard.id != card.id)
     by_phone = query.filter(RepairCard.whatsapp_number == card.whatsapp_number)
     by_serial = query.join(File, File.card_id == RepairCard.id).filter(File.serial == serial)
