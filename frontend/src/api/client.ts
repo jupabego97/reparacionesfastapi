@@ -909,6 +909,8 @@ export interface DesempenoDia {
 }
 
 export interface DesempenoMetrics {
+  equipos_reparados: number;
+  equipos_entregados: number;
   zona: string;
   desde: string;
   hasta: string;

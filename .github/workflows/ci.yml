@@ -26,6 +26,7 @@ jobs:
       - name: Mypy
         run: mypy app
       - name: Pytest
+        if: always()
         run: python -m pytest tests -q
 
   frontend:

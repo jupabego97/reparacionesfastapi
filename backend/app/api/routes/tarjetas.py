@@ -43,8 +43,8 @@ from app.services.audit_service import (
     record_card_audit,
 )
 from app.services.auth_service import get_current_user, get_current_user_optional, require_role
-from app.services.workflow import _calcular_dias_en_columna, _check_wip_limit, _move_card_status
 from app.services.storage_service import get_storage_service
+from app.services.workflow import _calcular_dias_en_columna, _check_wip_limit, _move_card_status
 from app.socket_events import sio
 
 router = APIRouter(prefix="/api/tarjetas", tags=["tarjetas"])

@@ -169,8 +169,8 @@ export default function DesempenoPanel() {
 
       <div className="desempeno-kpis">
         {[
-          { label: 'Reparadas', value: resumen.reparadas, hint: 'Listos para entregar', color: '#0ea5e9' },
-          { label: 'Entregadas', value: resumen.entregadas, hint: 'Completados al cliente', color: '#22c55e' },
+          { label: 'Equipos reparados', value: data.equipos_reparados, hint: resumen.reparadas + ' intervenciones', color: '#0ea5e9' },
+          { label: 'Equipos entregados', value: data.equipos_entregados, hint: resumen.entregadas + ' eventos de entrega', color: '#22c55e' },
           { label: 'Diagnósticos', value: resumen.diagnosticadas, hint: 'Entraron a diagnóstico', color: '#f59e0b' },
           { label: 'Retrabajo', value: resumen.retrabajo, hint: 'Volvieron a una etapa anterior', color: '#ef4444' },
           { label: 'Ciclo mediana', value: formatHours(resumen.tiempo_ciclo_mediana_horas), hint: 'Ingreso a entrega, sin bloqueos', color: '#8b5cf6' },
@@ -201,7 +201,7 @@ export default function DesempenoPanel() {
       <div className="desempeno-card desempeno-table-wrap">
         <h5>Desempeño por técnico</h5>
         <p className="desempeno-note">
-          Se atribuye a quien movió la tarjeta. Los tiempos descuentan bloqueos. Evita rankings con pocos casos.
+          La tabla cuenta movimientos por usuario. El resumen cuenta equipos únicos. Los tiempos descuentan bloqueos. Evita rankings con pocos casos.
         </p>
         <div className="desempeno-table-scroll">
           <table className="desempeno-table">

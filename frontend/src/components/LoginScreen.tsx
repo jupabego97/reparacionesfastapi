@@ -5,7 +5,7 @@ const AVATAR_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#
 
 export default function LoginScreen() {
   const { login, register } = useAuth();
-  const [isLogin, setIsLogin] = useState(true);
+  const isLogin = true;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -39,24 +39,13 @@ export default function LoginScreen() {
             <i className="fas fa-microchip"></i>
           </div>
           <h1>Nanotronics</h1>
-          <p>Sistema de Reparaciones</p>
+          <p>Servicio técnico · Taller V2</p>
         </div>
-
-        <div className="login-tabs">
-          <button className={`login-tab ${isLogin ? 'active' : ''}`} onClick={() => setIsLogin(true)}>
-            <i className="fas fa-sign-in-alt"></i> Ingresar
-          </button>
-          <button className={`login-tab ${!isLogin ? 'active' : ''}`} onClick={() => setIsLogin(false)}>
-            <i className="fas fa-user-plus"></i> Registrarse
-          </button>
-        </div>
-
-        {error && <div className="login-error"><i className="fas fa-exclamation-triangle"></i> {error}</div>}
 
         <form onSubmit={handleSubmit} className="login-form">
           <div className="form-group">
             <label><i className="fas fa-user"></i> Usuario</label>
-            <input type="text" value={username} onChange={e => setUsername(e.target.value)} required placeholder="admin" autoFocus />
+            <input type="text" value={username} onChange={e => setUsername(e.target.value)} required placeholder="Tu usuario" autoFocus />
           </div>
           <div className="form-group">
             <label><i className="fas fa-lock"></i> Contrasena</label>
@@ -89,11 +78,7 @@ export default function LoginScreen() {
             {loading ? <><i className="fas fa-spinner fa-spin"></i> Espere...</> : isLogin ? 'Ingresar' : 'Crear cuenta'}
           </button>
 
-          {isLogin && (
-            <p className="login-hint">
-              <i className="fas fa-info-circle"></i> Primera vez? Credenciales: <strong>admin / admin123</strong>
-            </p>
-          )}
+          <p className="login-hint">Base compartida · Los cambios se reflejan en la operación real.</p>
         </form>
       </div>
     </div>

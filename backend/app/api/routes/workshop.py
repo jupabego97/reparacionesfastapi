@@ -2,8 +2,8 @@
 import json
 import os
 import secrets
-from datetime import timedelta
-from typing import Literal
+from datetime import datetime, timedelta
+from typing import Literal, cast
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -61,7 +61,7 @@ def read(number: int, db: Session = Depends(get_db), user: User = Depends(get_cu
     card = get_card(db, number)
     f = db.get(File, number)
     sheet = Sheet.model_validate(f.data if f else {})
-    end = card.entregados_date + timedelta(days=sheet.garantia) if card.entregados_date and sheet.garantia else None
+    end = cast(datetime, card.entregados_date) + timedelta(days=sheet.garantia) if card.entregados_date and sheet.garantia else None
     return {"revision": f.revision if f else 0, "ficha": sheet, "decision": f.decision if f else "borrador",
             "decidida": f.decided if f else None, "garantia_hasta": end.date() if end else None,
             "historial": history(db, card, f.serial if f else None)}

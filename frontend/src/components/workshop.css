@@ -18,3 +18,8 @@
 .nano-print{display:none}
 @media print{body:has(.nano-print) *{visibility:hidden}.nano-print,.nano-print *{visibility:visible!important}.nano-print{display:block;position:fixed;inset:0;background:white;color:black;padding:2cm;white-space:pre-line}.nano-print p:last-child{margin-top:3cm}}
 @media(max-width:650px){.nano-strip{gap:6px;padding:6px 10px;font-size:12px}.nano-strip>span{display:none}.nano-work section{padding:12px}.nano-strip button{padding:6px}.nano-work{padding:5px}}
+
+.login-screen{background:radial-gradient(ellipse at 80% 0%,#135952,transparent 65%),repeating-linear-gradient(130deg,#ffffff04 0 1px,transparent 1px 25px),#0b2230!important}
+.login-screen .login-card{border-radius:25px;padding:clamp(24px,5vw,42px);box-shadow:0 24px 84px #0011164d}
+.login-screen .login-logo,.login-screen .login-submit{background:#046659!important;color:white}
+.login-screen .login-header h1{letter-spacing:-1.3px}.login-screen .login-hint{font-size:12px}
