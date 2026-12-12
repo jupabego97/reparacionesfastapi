@@ -26,7 +26,7 @@ export function Capacity() {
   </details>
 }
 
-export default function Workshop({card}:{card:TarjetaDetail}) {
+export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boolean)=>void}) {
   const path = 'orden/' + card.id
   const query = useQuery({queryKey:['ficha',card.id],queryFn:()=>workshop<RecordData>(path),refetchInterval:30000})
   const [edit,setEdit] = useState<RecordData>()
@@ -38,6 +38,7 @@ export default function Workshop({card}:{card:TarjetaDetail}) {
   if(!record) return <p role="status">{query.isError ? errorText(query.error) : 'Abriendo expediente…'}</p>
   const f = record.ficha
   const change = (patch:Partial<Sheet>) => {
+    dirty(true)
     setEdit({...record,ficha:{...f,...patch}})
     setMessage('')
     setLink('')
@@ -52,6 +53,7 @@ export default function Workshop({card}:{card:TarjetaDetail}) {
       if(action==='guardar') {
         await workshop(path,{revision:record.revision,ficha:f})
         await query.refetch()
+        dirty(false)
         setEdit(undefined)
         setMessage('Expediente guardado')
       } else {
@@ -110,7 +112,7 @@ export default function Workshop({card}:{card:TarjetaDetail}) {
       </section>
     </fieldset>
     {message&&<p role="status" className="nano-result">{message}</p>}
-    {edit&&<footer><button disabled={busy} onClick={()=>setEdit(undefined)}>Descartar</button><button className="primary" disabled={busy} onClick={()=>void run('guardar')}>Guardar expediente</button></footer>}
+    {edit&&<footer><button disabled={busy} onClick={()=>{dirty(false);setEdit(undefined)}}>Descartar</button><button className="primary" disabled={busy} onClick={()=>void run('guardar')}>Guardar expediente</button></footer>}
     {print&&<article className="nano-print"><h1>Nanotronics · Acta de {print}</h1>
       <p>Orden #{card.id} · {new Date().toLocaleDateString('es-CO')}</p><p>{card.nombre_propietario} · {card.whatsapp}</p>
       <h2>{f.marca} {f.modelo} · Serie {f.serial}</h2><p>{card.problema}</p><p>{f.ingreso}</p>

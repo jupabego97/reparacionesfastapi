@@ -4,6 +4,7 @@ Mejoras integradas: prioridad, posición, asignación, notificaciones,
 costos, búsqueda server-side, S3 storage, soft delete, SQLite compat.
 """
 import base64
+import hashlib
 import json
 import time
 from datetime import UTC, datetime, timedelta
@@ -477,6 +478,7 @@ def get_tarjetas(
     fecha_desde: str | None = Query(None),
     fecha_hasta: str | None = Query(None),
     cargador: str | None = Query(None),
+    vista: str | None = Query(None),
     recientes: bool = Query(False),
     include_deleted: bool = Query(False),
     view: str | None = Query(None),
@@ -572,6 +574,17 @@ def get_tarjetas(
             tag=tag,
         )
 
+        if vista in {"due_today", "overdue", "blocked"}:
+            from app.services.desempeno_service import colombia_today
+            today = datetime.combine(colombia_today(), datetime.min.time())
+            clause = RepairCard.blocked_at.isnot(None)
+            if vista == "due_today":
+                clause = and_(RepairCard.due_date >= today, RepairCard.due_date < today + timedelta(days=1),
+                              RepairCard.status != "listos")
+            elif vista == "overdue":
+                clause = and_(RepairCard.due_date < today, RepairCard.status != "listos")
+            filter_clauses.append(clause)
+            q = q.filter(clause)
         if recientes:
             recent = or_(RepairCard.status != "listos", RepairCard.entregados_date >= datetime.now(UTC) - timedelta(days=14))
             filter_clauses.append(recent)
@@ -709,6 +722,12 @@ def get_trash(
     return [t.to_dict() for t in items]
 
 
+def _revision(card: RepairCard, tags: list[int]) -> str:
+    values = card.to_dict(include_image=False)
+    values["tags"] = sorted(tags)
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
 @router.get("/{id}")
 def get_tarjeta_by_id(id: int, db: Session = Depends(get_db)):
     t = db.query(RepairCard).filter(RepairCard.id == id).first()
@@ -718,6 +737,7 @@ def get_tarjeta_by_id(id: int, db: Session = Depends(get_db)):
     enriched = _enrich_batch([t], db, include_image=True)
     if enriched:
         result = enriched[0]
+        result["revision"] = _revision(t, [tag["id"] for tag in result["tags"]])
         # Expand media preview for detail view (up to 6 instead of board's 3)
         media_rows = _media_rows_for_card(db, t.id)
         result["media_preview"] = [
@@ -791,6 +811,7 @@ async def create_tarjeta(
         assigned_to=data.asignado_a,
         assigned_name=assigned_name,
         estimated_cost=data.costo_estimado,
+        technical_notes=data.notas_tecnicas,
     )
     try:
         db.add(t)
@@ -846,12 +867,19 @@ async def update_tarjeta(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_current_user_optional),
 ):
-    t = db.query(RepairCard).filter(RepairCard.id == id).first()
+    t = db.query(RepairCard).filter(RepairCard.id == id, RepairCard.deleted_at.is_(None)).with_for_update().first()
     if not t:
         raise HTTPException(status_code=404, detail="Tarjeta no encontrada")
 
     client_ip = get_client_ip(request)
     upd = data.model_dump(exclude_unset=True)
+    expected = upd.pop("revision", None)
+    if expected:
+        tags = db.execute(select(repair_card_tags.c.tag_id).where(
+            repair_card_tags.c.repair_card_id == id
+        )).scalars().all()
+        if _revision(t, list(tags)) != expected:
+            raise HTTPException(409, "La orden cambió en otro equipo. Recarga antes de guardar.")
     changed_fields = [k for k in upd if k != "columna"]
     if "nombre_propietario" in upd:
         t.owner_name = upd["nombre_propietario"]
@@ -917,6 +945,7 @@ async def update_tarjeta(
     invalidate_stats()
 
     result = _enrich_tarjeta(t, db)
+    result["revision"] = _revision(t, [tag["id"] for tag in result["tags"]])
     try:
         await sio.emit("tarjeta_actualizada", {"event_version": 1, "data": result})
     except Exception:

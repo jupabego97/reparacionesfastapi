@@ -26,6 +26,8 @@ const PRIORIDADES = [
 
 export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevision = 0 }: Props) {
   const qc = useQueryClient();
+  const revision = useRef<string | undefined>(undefined);
+  const [workDirty,setWorkDirty] = useState(false);
   const [tab, setTab] = useState<TabKey>('info');
   const [showDelete, setShowDelete] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -106,6 +108,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     const already = hydratedFor.current;
     if (already && already.id === tarjetaId && already.nonce === hydrateNonce) return;
     hydratedFor.current = { id: tarjetaId, nonce: hydrateNonce };
+    revision.current = tarjeta.revision;
     applyTarjetaToForm(tarjeta);
   }, [tarjeta, tarjetaId, hydrateNonce]);
 
@@ -204,6 +207,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     setSaving(true);
     try {
       await updateMut.mutateAsync({
+        revision: revision.current,
         nombre_propietario: form.nombre_propietario,
         problema: form.problema,
         whatsapp: form.whatsapp,
@@ -217,6 +221,9 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
         notas_costo: form.notas_costo || null,
         tags: selectedTags,
       });
+    } catch (e) {
+      setStatusError(e instanceof Error ? e.message : "No se pudo guardar");
+      setTab("info");
     } finally {
       setSaving(false);
     }
@@ -254,7 +261,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     }
 
     const previous = tarjeta;
-    const payload: TarjetaUpdate = { columna: nextCol };
+    const payload: TarjetaUpdate = { columna: nextCol, revision: revision.current };
     const required = kanbanRules?.transition_requirements?.[nextCol] || [];
     if (required.includes('asignado_a')) payload.asignado_a = cardFromForm.asignado_a;
     if (required.includes('notas_tecnicas')) payload.notas_tecnicas = form.notas_tecnicas || '';
@@ -285,6 +292,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
 
     try {
       const updated = await api.updateTarjeta(tarjetaId, payload);
+      revision.current = updated.revision;
       syncCardToCaches(updated);
       void qc.invalidateQueries({ queryKey: ['historial', tarjetaId] });
     } catch (err) {
@@ -337,7 +345,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
   }, [tarjeta, form, selectedTags]);
 
   const requestClose = () => {
-    if (isDirty) {
+    if (isDirty || workDirty) {
       setShowDiscardConfirm(true);
       return;
     }
@@ -394,7 +402,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
               </div>
 
               <div className="modal-pro-body">
-                <div hidden={tab !== 'taller'}><Workshop key={tarjetaId} card={tarjeta} /></div>
+                <div hidden={tab !== 'taller'}><Workshop key={tarjetaId} card={tarjeta} dirty={setWorkDirty} /></div>
                 {tab === 'info' && (
                   <div className="edit-form">
                     <div className="form-row">
@@ -662,8 +670,8 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
                   <i className="fas fa-trash"></i> Eliminar
                 </button>
                 <div className="footer-right">
-                  <button className="btn-cancel" onClick={onClose}>Cancelar</button>
-                  <button className="btn-save" onClick={handleSave} disabled={saving || statusSaving || showRemoteConflict}>
+                  <button className="btn-cancel" onClick={requestClose}>Cancelar</button>
+                  <button className="btn-save" onClick={handleSave} disabled={saving || statusSaving || showRemoteConflict || workDirty}>
                     {saving ? <><i className="fas fa-spinner fa-spin"></i> Guardando...</> : <><i className="fas fa-check"></i> Guardar</>}
                   </button>
                 </div>

@@ -1,7 +1,11 @@
 """Shared test fixtures for the repair management system."""
 import os
 
-os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["DATABASE_URL"] = (
+    "postgresql+psycopg2://tester:local_test@127.0.0.1:5432/nano_ci"
+    if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("NANO_TEST_PG") == "1"
+    else "sqlite://"
+)
 os.environ["ENVIRONMENT"] = "development"
 os.environ["ALLOW_PUBLIC_REGISTER"] = "true"
 

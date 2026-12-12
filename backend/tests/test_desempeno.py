@@ -207,6 +207,7 @@ class TestDesempenoEndpoint:
         data = r.json()
         tech_row = next(item for item in data["tecnicos"] if item["id"] == tech.id)
         assert tech_row["diagnosticadas"] == 2
+        assert data["equipos_reparados"] == 1
         assert tech_row["reparadas"] == 2
         assert tech_row["entregadas"] == 1
         assert tech_row["retrabajo"] == 1

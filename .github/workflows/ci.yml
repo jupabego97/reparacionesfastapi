@@ -7,6 +7,18 @@ on:
 
 jobs:
   backend:
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tester
+          POSTGRES_PASSWORD: local_test
+          POSTGRES_DB: nano_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tester -d nano_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,6 +40,12 @@ jobs:
       - name: Pytest
         if: always()
         run: python -m pytest tests -q
+
+      - name: PostgreSQL · taller y concurrencia
+        if: always()
+        env:
+          NANO_TEST_PG: "1"
+        run: python -m pytest tests/test_workshop.py tests/test_kanban_moves.py
 
   frontend:
     runs-on: ubuntu-latest

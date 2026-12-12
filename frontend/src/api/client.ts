@@ -18,6 +18,7 @@ export const API_BASE = resolveApiBase(
 export const AUTH_TOKEN_REFRESHED_EVENT = 'auth-token-refreshed';
 
 export interface TarjetaBoardItem {
+  revision?: string;
   id: number;
   nombre_propietario: string | null;
   problema: string | null;
@@ -85,6 +86,7 @@ export interface TarjetaCreate {
 }
 
 export interface TarjetaUpdate {
+  revision?: string;
   nombre_propietario?: string;
   problema?: string;
   whatsapp?: string;
@@ -441,6 +443,7 @@ export const api = {
   },
   async getTarjetasBoard(params?: {
     recientes?: boolean;
+    vista?: string;
     page?: number;
     per_page?: number;
     per_column?: number;
@@ -463,6 +466,7 @@ export const api = {
     if (params?.page != null) search.set('page', String(params.page));
     if (params?.cursor) search.set('cursor', params.cursor);
     if (params?.per_page != null) search.set('per_page', String(params.per_page));
+    if (params?.vista) search.set('vista',params.vista);
     if (params?.recientes) search.set("recientes", "true");
     if (params?.per_column != null) search.set('per_column', String(params.per_column));
     const includeOpts: string[] = [];

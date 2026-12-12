@@ -38,3 +38,13 @@ def test_wip_batch_is_atomic(db_session, auth_headers, sample_tarjeta):
     assert response.status_code == 400
     db_session.expire_all()
     assert db_session.query(RepairCard).filter_by(status="diagnosticada").count() == 0
+
+
+def test_stale_card_cannot_overwrite_changes(sample_tarjeta, auth_headers):
+    path = f"/api/tarjetas/{sample_tarjeta.id}"
+    original = client.get(path, headers=auth_headers).json()
+    first = {"revision": original["revision"], "problema": "Cambio confirmado"}
+    assert client.put(path, json=first, headers=auth_headers).status_code == 200
+    stale = {"revision": original["revision"], "problema": "Versión anterior"}
+    assert client.put(path, json=stale, headers=auth_headers).status_code == 409
+    assert client.get(path, headers=auth_headers).json()["problema"] == "Cambio confirmado"

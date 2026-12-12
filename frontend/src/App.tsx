@@ -93,6 +93,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 
 async function fetchBoardCards(params: {
   recientes: boolean;
+  vista: string;
   cursor?: string;
   page?: number;
   search?: string;
@@ -210,8 +211,8 @@ export default function App() {
   });
 
   const boardQueryKey = useMemo(
-    () => ['tarjetas-board', debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive] as const,
-    [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive],
+    () => ['tarjetas-board', debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive, operationalView] as const,
+    [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive, operationalView],
   );
   const {
     data: boardData,
@@ -225,6 +226,7 @@ export default function App() {
   } = useInfiniteQuery<TarjetasBoardResponse, Error, BoardInfiniteData, typeof boardQueryKey, BoardPageParam>({
     queryKey: boardQueryKey,
     queryFn: ({ pageParam }) => fetchBoardCards({
+      vista: operationalView,
       recientes: !archive && !debouncedSearch && !filtros.estado,
       cursor: typeof pageParam === 'string' ? pageParam : undefined,
       page: typeof pageParam === 'number' ? pageParam : undefined,
