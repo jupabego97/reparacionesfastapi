@@ -19,7 +19,16 @@
 @media print{body:has(.nano-print) *{visibility:hidden}.nano-print,.nano-print *{visibility:visible!important}.nano-print{display:block;position:fixed;inset:0;background:white;color:black;padding:2cm;white-space:pre-line}.nano-print p:last-child{margin-top:3cm}}
 @media(max-width:650px){.nano-strip{gap:6px;padding:6px 10px;font-size:12px}.nano-strip>span{display:none}.nano-work section{padding:12px}.nano-strip button{padding:6px}.nano-work{padding:5px}}
 
-.login-screen{background:radial-gradient(ellipse at 80% 0%,#135952,transparent 65%),repeating-linear-gradient(130deg,#ffffff04 0 1px,transparent 1px 25px),#0b2230!important}
-.login-screen .login-card{border-radius:25px;padding:clamp(24px,5vw,42px);box-shadow:0 24px 84px #0011164d}
-.login-screen .login-logo,.login-screen .login-submit{background:#046659!important;color:white}
-.login-screen .login-header h1{letter-spacing:-1.3px}.login-screen .login-hint{font-size:12px}
+
+.nano-entry{display:grid;place-items:center;position:fixed;inset:0;overflow:auto;background:radial-gradient(ellipse at 80% 0%,#125b58,transparent 65%),repeating-linear-gradient(130deg,#ffffff04 0 1px,transparent 1px 25px),#0a202e;color:#143332;padding:20px;box-sizing:border-box;z-index:20}
+.nano-entry section{width:min(414px,100%);background:#fdfefd;border-radius:26px;padding:clamp(24px,5vw,42px);box-sizing:border-box;box-shadow:0 24px 84px #0011164d}
+.nano-brand{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:750;letter-spacing:-.8px;margin-bottom:34px}
+.nano-entry small{font-size:11px;font-weight:700;letter-spacing:.12em;color:#08786a}
+.nano-entry h1{font-size:38px;letter-spacing:-1.6px;margin:7px 0 3px;font-weight:750;color:inherit}
+.nano-entry p,.nano-entry footer{color:#547070;font-size:14px;margin-bottom:24px}.nano-entry [role=alert]{color:#9e2424}
+.nano-entry label{display:block;font-weight:600;font-size:14px;margin-top:16px}
+.nano-entry input{display:block;box-sizing:border-box;width:100%;border:1px solid #bfcecd;border-radius:10px;padding:12px;background:#f8fbfa;font-size:16px;color:#143332;margin-top:6px;line-height:1.45}
+.nano-entry input:focus{outline:3px solid #90dfcd;border-color:#0b8270}
+.nano-entry .nano-enter{margin-top:22px;width:100%;color:white;background:#026655;border:0;border-radius:11px;padding:14px 18px;font-weight:650;text-align:left;font-size:16px;cursor:pointer}
+.nano-entry button span{float:right}.nano-enter:hover{background:#09403b}.nano-entry footer{font-size:12px;margin:22px 0 0}
+.nano-key{position:relative}.nano-key input{padding-right:84px}.nano-key button{position:absolute;right:6px;top:0;bottom:0;background:none;border:0;color:#056751;font-size:13px;font-weight:600;cursor:pointer}

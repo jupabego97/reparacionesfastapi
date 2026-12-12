@@ -777,14 +777,6 @@ async def create_tarjeta(
     # Legacy image field (compat) + optional media_v2 bootstrap
     imagen_url = data.imagen_url
     uploaded_media_bootstrap: dict | None = None
-    if imagen_url and imagen_url.startswith("data:"):
-        storage = get_storage_service()
-        if settings.media_v2_read_write:
-            uploaded_media_bootstrap = storage.upload_image_required(imagen_url)
-            imagen_url = uploaded_media_bootstrap["url"]
-        else:
-            imagen_url = storage.upload_image(imagen_url)
-
     # Asignación de técnico
     assigned_name = None
     if data.asignado_a:
@@ -813,11 +805,20 @@ async def create_tarjeta(
         estimated_cost=data.costo_estimado,
         technical_notes=data.notas_tecnicas,
     )
+    remote_key = None
     try:
         db.add(t)
         db.flush()
         for tag_id in dict.fromkeys(data.tags or []):
             db.execute(insert(repair_card_tags).values(repair_card_id=t.id, tag_id=tag_id))
+        if imagen_url and imagen_url.startswith("data:"):
+            storage = get_storage_service()
+            if settings.media_v2_read_write or storage.use_s3:
+                uploaded = storage.upload_image_required(imagen_url)
+                remote_key = uploaded["storage_key"]
+                t.image_url = uploaded["url"]
+                if settings.media_v2_read_write:
+                    uploaded_media_bootstrap = uploaded
         if uploaded_media_bootstrap:
             db.add(RepairCardMedia(
                 tarjeta_id=t.id,
@@ -839,13 +840,11 @@ async def create_tarjeta(
             client_ip=client_ip,
             user=user,
         )
-
-
         db.commit()
     except Exception:
         db.rollback()
-        if uploaded_media_bootstrap:
-            storage.delete_image(uploaded_media_bootstrap["url"])
+        if remote_key:
+            storage.discard_upload(remote_key)
         raise
 
     invalidate_stats()

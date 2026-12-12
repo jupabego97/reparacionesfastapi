@@ -1,11 +1,9 @@
 """Operaciones internas autenticadas y autorización de cotizaciones por enlace temporal."""
 import json
-import os
 import secrets
 from datetime import timedelta
 from typing import Literal
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -85,23 +83,10 @@ def save(number: int, change: Change, db: Session = Depends(get_db), user: User 
 
 
 @router.post("/orden/{number}/{action}")
-def operate(number: int, action: Literal["enlace", "revocar", "factura", "diagnostico"],
+def operate(number: int, action: Literal["enlace", "revocar", "diagnostico"],
             body: Action, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     card = get_card(db, number, True)
     f = current(db, number, body.revision)
-    if action == "factura":
-        invoice = f.data.get("factura")
-        email, key = os.getenv("ALEGRA_EMAIL"), os.getenv("ALEGRA_TOKEN")
-        if not invoice or not email or not key:
-            raise HTTPException(409, "Se requiere ID de factura y conexión con Alegra")
-        db.rollback()
-        try:
-            res = httpx.get(f"https://api.alegra.com/api/v1/invoices/{invoice}", auth=(email, key), timeout=8)
-            res.raise_for_status()
-            obj = res.json()
-            return {"mensaje": f"Factura {invoice} · {obj.get('status')} · Total {obj.get('total')}"}
-        except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(502, "No fue posible verificar la factura") from exc
     if action == "diagnostico":
         ai = get_gemini_service()
         if not ai:

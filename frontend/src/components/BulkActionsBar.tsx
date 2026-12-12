@@ -9,16 +9,19 @@ interface BulkActionsBarProps {
 }
 
 export default function BulkActionsBar({ selectedIds, columns, onClear, onDone }: BulkActionsBarProps) {
+    const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
     const run = async (action: string, value?: string | number) => {
         if (!selectedIds.length) return;
+        if (action === 'delete' && !confirm('¿Mover a la papelera las ' + selectedIds.length + ' órdenes seleccionadas?')) return;
+        setError('');
         setLoading(true);
         try {
             await api.batchOperation(selectedIds, action, value);
             onDone();
         } catch (e) {
-            console.error('Batch error:', e);
+            setError(e instanceof Error ? e.message : 'No se pudieron modificar las órdenes');
         } finally {
             setLoading(false);
         }
@@ -28,6 +31,7 @@ export default function BulkActionsBar({ selectedIds, columns, onClear, onDone }
 
     return (
         <div className="bulk-actions-bar">
+            {error && <span role="alert">{error}</span>}
             <div className="bulk-info">
                 <i className="fas fa-check-square"></i>
                 <span>{selectedIds.length} seleccionada{selectedIds.length > 1 ? 's' : ''}</span>

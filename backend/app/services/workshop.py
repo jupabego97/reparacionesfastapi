@@ -51,7 +51,7 @@ class Sheet(BaseModel):
     garantia: int = Field(default=0, ge=0, le=3650)
     origen: int | None = Field(default=None, gt=0)
     repuestos: list[Part] = Field(default_factory=list, max_length=80)
-    factura: str = Field(default="", max_length=50, pattern=r"^[0-9]*$")
+    factura: str = Field(default="", max_length=50)
 
 
 def now() -> datetime:

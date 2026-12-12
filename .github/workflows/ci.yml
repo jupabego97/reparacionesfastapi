@@ -67,3 +67,31 @@ jobs:
         run: npm test
       - name: Type check + Build
         run: npm run build
+
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      DATABASE_URL: sqlite:///./taller_ci.db
+      ENVIRONMENT: development
+      DEFAULT_ADMIN_USERNAME: operador_ci
+      DEFAULT_ADMIN_PASSWORD: efimera-ci-12345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm run build && cp -r dist ../backend/
+        working-directory: frontend
+      - run: pip install -r backend/requirements.txt playwright
+      - name: Taller de escritorio y aprobación móvil con datos simulados
+        run: |
+          cd backend
+          python -m uvicorn app.socket_app:socket_app --host 127.0.0.1 --port 8080 &
+          trap 'kill $!' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health/live
+          curl --fail -H 'Content-Type: application/json' -d '{"nombre_propietario":"Cliente simulado","problema":"Prueba"}' http://127.0.0.1:8080/api/tarjetas
+          CHROME_BIN="$(which google-chrome)" python ../tests/taller_smoke.py

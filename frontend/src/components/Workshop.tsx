@@ -47,6 +47,8 @@ export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boole
   const total = card.costo_final ?? f.precio
   const whatsapp = toWhatsAppUrl(card.whatsapp, 'Nanotronics · Consulta tu orden #' + card.id + ' y revisa la cotización aquí: ' + link)
   const run = async (action:string) => {
+    if (action === 'diagnostico' && !confirm('Se enviarán a Gemini la marca, el modelo, los síntomas y hasta cinco problemas anteriores. Verifica que las descripciones no contengan datos personales. ¿Continuar?')) return
+    if (action === 'enlace' && !confirm('El nuevo enlace reemplaza al anterior. Quien lo tenga podrá responder la cotización pendiente durante siete días. ¿Continuar?')) return
     setBusy(true)
     setMessage('')
     try {
@@ -76,8 +78,10 @@ export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boole
       <span>{card.nombre_propietario} · {card.asignado_nombre||'Sin asignar'}</span>
       <strong>Cotización {record.decision}</strong>
     </div>
+    {edit && record.revision !== query.data?.revision && <p role="alert">Otra persona cambió la ficha. Conserva una copia de tus cambios antes de descartar.</p>}
     <fieldset disabled={busy}>
       <section><h4>Equipo y recepción</h4>
+        <p>Los cambios de esta pestaña se guardan con «Guardar expediente».</p>
         <div className="nano-fields">{field('marca','Marca')}{field('modelo','Modelo')}{field('serial','Número de serie')}</div>
         <label>Estado, accesorios y daños visibles<textarea value={f.ingreso} onChange={e=>change({ingreso:e.target.value})}/></label>
         {(['equipo','cliente'] as const).map(k=><details key={k}><summary>Historial por {k==='cliente'?'teléfono':'serie'} · {record.historial[k].length}</summary>
@@ -103,8 +107,7 @@ export default function Workshop({card,dirty}:{card:TarjetaDetail;dirty:(v:boole
         <button onClick={()=>change({repuestos:[...f.repuestos,{nombre:'',cantidad:1,costo:0}]})}>＋ Repuesto</button>
         {field('mano_obra','Costo de mano de obra',true)}
         <p>{card.costo_final==null?'Contribución estimada':'Contribución sobre valor final'} <b>{money(total-parts-f.mano_obra)}</b> · Antes de gastos generales</p>
-        {field('factura','ID de factura Alegra')}
-        <button disabled={!!edit||!f.factura} onClick={()=>void run('factura')}>Verificar factura</button>
+        {field('factura','Referencia de factura Alegra')}
       </section>
       <section><h4>Entrega y soportes</h4>
         <label>Pruebas realizadas y conformidad<textarea value={f.entrega} onChange={e=>change({entrega:e.target.value})}/></label>

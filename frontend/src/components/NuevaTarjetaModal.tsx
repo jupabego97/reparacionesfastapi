@@ -100,10 +100,11 @@ export default function NuevaTarjetaModal({ onClose, onSuccess }: Props) {
 
   useEffect(() => {
     closedRef.current = false;
+    const video = videoRef.current;
     return () => {
       closedRef.current = true;
       abortRef.current?.abort();
-      stopStream(videoRef.current);
+      stopStream(video);
     };
   }, []);
 

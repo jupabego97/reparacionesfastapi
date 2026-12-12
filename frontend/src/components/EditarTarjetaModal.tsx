@@ -340,6 +340,9 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
       || form.prioridad !== (tarjeta.prioridad || 'media')
       || form.columna !== (tarjeta.columna || '')
       || String(form.asignado_a ?? '') !== String(tarjeta.asignado_a ?? '')
+      || String(form.costo_estimado ?? '') !== String(tarjeta.costo_estimado ?? '')
+      || String(form.costo_final ?? '') !== String(tarjeta.costo_final ?? '')
+      || form.notas_costo !== (tarjeta.notas_costo || '')
       || tagIds !== selected
     );
   }, [tarjeta, form, selectedTags]);
