@@ -1,3 +1,9 @@
+# Nanotronics · Taller V2
+
+[Guía operativa, despliegue y reversión](docs/TALLER_V2.md)
+
+La rama V2 se despliega desde la raíz en un solo servicio. Las instrucciones de servicios separados que siguen corresponden a la versión original.
+
 # Sistema de Reparaciones - FastAPI + React
 
 Migración del sistema de reparaciones a FastAPI (backend) y React (frontend) con paridad funcional con la app original en Flask.

@@ -409,6 +409,9 @@ export default function App() {
     reorderTimerRef.current = null;
     if (!items.length) return;
     patchBoards(qc, (old, filters) => applyReorderPatch(old, items, filters));
+    // Una vista filtrada puede no tener la tarjeta que acaba de entrar.
+    void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
+    void qc.invalidateQueries({ queryKey: ['carga-v2'] });
   }, [qc]);
 
   const columnTotals = useMemo(() => {
@@ -506,6 +509,7 @@ export default function App() {
       pulseCard(card.id);
       setToast({ msg: `Nueva reparación: ${card.nombre_propietario || 'Cliente'}`, type: 'info' });
       qc.invalidateQueries({ queryKey: ['notificaciones'] });
+      void qc.invalidateQueries({ queryKey: ['carga-v2'] });
     });
 
     s.on('tarjeta_actualizada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
@@ -520,11 +524,13 @@ export default function App() {
         pulseCard(card.id);
       }
       qc.invalidateQueries({ queryKey: ['notificaciones'] });
+      void qc.invalidateQueries({ queryKey: ['carga-v2'] });
     });
 
     s.on('tarjeta_eliminada', (payload: SocketEnvelope<{ id: number }>) => {
       const data = unwrapSocketData(payload);
       if (!data?.id) return;
+      void qc.invalidateQueries({ queryKey: ['carga-v2'] });
       qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => removeCardPatch(old, data.id));
     });
 

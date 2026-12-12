@@ -179,6 +179,7 @@ def _empty_tech(user: User | None, actor_id: int, fallback_name: str | None = No
         "bloqueos": 0,
         "desbloqueos": 0,
         "movimientos": 0,
+        "equipos_a_cargo": 0,
         "comentarios": 0,
         "con_notas_tecnicas": 0,
         "sin_notas_tecnicas": 0,
@@ -294,6 +295,7 @@ def compute_desempeno(
     all_cycle_hours: list[float] = []
 
     unique_repairs: set[int] = set()
+    repair_owner: dict[int, int | None] = {}
     for event in events_in_range:
         card = cards_by_id.get(event.tarjeta_id)
         actor_id = _actor_id(event, card)
@@ -323,6 +325,12 @@ def compute_desempeno(
                 day_row["diagnosticadas"] += 1
         elif event.new_status == "para_entregar":
             unique_repairs.add(event.tarjeta_id)
+            try:
+                snapshot = json.loads(event.details or "{}")
+            except ValueError:
+                snapshot = {}
+            owner = snapshot.get("responsable") if isinstance(snapshot, dict) else None
+            repair_owner[event.tarjeta_id] = owner if isinstance(owner, int) else None
             bucket["reparadas"] += 1
             if day_row:
                 day_row["reparadas"] += 1
@@ -354,6 +362,10 @@ def compute_desempeno(
             bucket["retrabajo"] += 1
             if day_row:
                 day_row["retrabajo"] += 1
+
+    for responsible in repair_owner.values():
+        if responsible and (not tecnico_id or responsible == tecnico_id):
+            tech_bucket(responsible)["equipos_a_cargo"] += 1
 
     for closure, closed_card in closed_in_period.values():
         actor = tech_bucket(_actor_id(closure, closed_card), closure.changed_by_name)
@@ -467,6 +479,7 @@ def compute_desempeno(
         "tecnico_id": tecnico_id,
         "resumen": resumen,
         "equipos_reparados": len(unique_repairs),
+        "sin_responsable_historico": sum(v is None for v in repair_owner.values()),
         "equipos_entregados": len(closed_in_period),
         "tecnicos": tecnicos,
         "por_dia": [daily[key] for key in sorted(daily)],

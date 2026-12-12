@@ -201,14 +201,15 @@ export default function DesempenoPanel() {
       <div className="desempeno-card desempeno-table-wrap">
         <h5>Desempeño por técnico</h5>
         <p className="desempeno-note">
-          La tabla cuenta movimientos por usuario. El resumen cuenta equipos únicos. Los tiempos descuentan bloqueos. Evita rankings con pocos casos.
+          Intervenciones cuenta quién movió la orden. Equipos a cargo usa el responsable registrado al último paso a entrega del período. Sin responsable histórico: {data.sin_responsable_historico}. Los tiempos descuentan bloqueos. Evita rankings con pocos casos.
         </p>
         <div className="desempeno-table-scroll">
           <table className="desempeno-table">
             <thead>
               <tr>
                 <th>Técnico</th>
-                <th>Reparadas</th>
+                <th>Intervenciones</th>
+                <th>Equipos a cargo</th>
                 <th>Entregadas</th>
                 <th>Diagnósticos</th>
                 <th>Retrabajo</th>
@@ -238,6 +239,7 @@ export default function DesempenoPanel() {
                     </span>
                   </td>
                   <td>{tech.reparadas}</td>
+                  <td>{tech.equipos_a_cargo}</td>
                   <td>{tech.entregadas}</td>
                   <td>{tech.diagnosticadas}</td>
                   <td>{tech.retrabajo}</td>

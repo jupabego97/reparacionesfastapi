@@ -878,6 +878,7 @@ export interface DesempenoCierre {
 }
 
 export interface DesempenoTecnico {
+  equipos_a_cargo: number;
   id: number | null;
   nombre: string;
   rol: string;
@@ -914,6 +915,7 @@ export interface DesempenoDia {
 
 export interface DesempenoMetrics {
   equipos_reparados: number;
+  sin_responsable_historico: number;
   equipos_entregados: number;
   zona: string;
   desde: string;
