@@ -34,3 +34,18 @@ GitHub Actions ejecuta Ruff, MyPy, pytest en SQLite, una selección en PostgreSQ
 ## Lectura de indicadores
 
 El resumen deduplica órdenes por período. Las intervenciones se atribuyen a quien ejecutó el movimiento. La columna de equipos a cargo usa el responsable guardado en la última transición a listo para entrega de cada orden dentro de la selección. El filtro de técnico limita primero los eventos por actor. Las órdenes antiguas sin captura de responsable se muestran como falta de información. El importe de cierre usa el último evento de entrega del período y solo suma valores capturados en el evento. No equivale a recaudo bancario.
+
+## V2.1 y V2.2 · Prioridades y seguimiento
+
+**Inicio** muestra el volumen de órdenes y **Seguimiento** organiza compromisos. Una misma orden puede tener varias tareas. En Seguimiento puedes filtrar por responsable. Los contadores superiores corresponden al equipo completo. Usa **Configuración** para elegir la pantalla inicial por usuario y dispositivo.
+
+1. Busca con Ctrl + K o ⌘ + K desde la pantalla principal. Funciona por número, nombre, teléfono, serie, ubicación o tarea. Las flechas y Enter permiten abrir uno de los 12 primeros resultados. La búsqueda cubre órdenes abiertas, entregas del último año y garantías vigentes. Para otros cierres usa el historial completo en Reparaciones.
+2. **Operación** genera la siguiente acción según la etapa, el bloqueo y la autorización. Usa el técnico asignado si está disponible o señala la falta de responsable. Personaliza el compromiso si acordaste otro plazo. La acción manual dura hasta el cambio de etapa o hasta pulsar **Volver a automático**. Las tareas adicionales siguen abiertas hasta completarlas.
+3. El responsable y administración pueden modificar, transferir o completar su tarea. Cualquier usuario interno puede tomar una tarea huérfana o asignarla a alguien activo. Reasignar exige un motivo y conserva el plazo. El cambio queda en la bitácora y no cambia el técnico de V1.
+4. El motor usa horas corridas de Bogotá. A dos horas del vencimiento se marca la proximidad. Se escala una tarea con 24 h de retraso o al vencer bloqueada o sin responsable activo. A las 48 h sin actividad se escala la acción principal. Intervienen la fecha de entrada, la etapa, el contacto registrado, la respuesta del cliente, el control aprobado y las tareas completadas. La verificación de inventario y la reasignación no reinician el reloj.
+5. Las señales se calculan al consultar el panel, con refresco cada 30 segundos en la pestaña activa. Se ordenan primero las escaladas, seguidas por las vencidas, las próximas o bloqueadas o sin responsable, las de hoy o prioridad alta y las restantes. A igual nivel manda el plazo. No se envían mensajes ni se cambia de responsable automáticamente.
+6. Ante un corte de conexión conserva la ventana abierta. Revisa el estado antes de reintentar. Los borradores de Operación viven en memoria y se pierden al recargar. La aplicación advierte al cerrar con cambios pendientes.
+
+### Verificación de la versión
+
+Los campos nuevos viven en el JSON existente. El motor proyecta alertas sin migrar las órdenes históricas ni crear filas al consultar. La prueba de navegador usa una base efímera, guarda una ubicación, asigna el compromiso y aprueba la propuesta en móvil. El flujo de integración crea una copia de esa base simulada, la restaura en otra y comprueba la ubicación y la aprobación. Esta prueba no certifica los respaldos de producción.

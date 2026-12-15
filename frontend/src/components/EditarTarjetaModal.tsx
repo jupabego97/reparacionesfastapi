@@ -28,6 +28,7 @@ const PRIORIDADES = [
 export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevision = 0 }: Props) {
   const qc = useQueryClient();
   const revision = useRef<string | undefined>(undefined);
+  const [opsDirty, setOpsDirty] = useState(false);
   const [workDirty,setWorkDirty] = useState(false);
   const [tab, setTab] = useState<TabKey>('operacion');
   const [showDelete, setShowDelete] = useState(false);
@@ -348,8 +349,18 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     );
   }, [tarjeta, form, selectedTags]);
 
+  useEffect(() => {
+    if (!opsDirty && !isDirty && !workDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [opsDirty, isDirty, workDirty]);
+
   const requestClose = () => {
-    if (isDirty || workDirty) {
+    if (isDirty || workDirty || opsDirty) {
       setShowDiscardConfirm(true);
       return;
     }
@@ -407,7 +418,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
               </div>
 
               <div className="modal-pro-body">
-                <div hidden={tab !== 'operacion'}><OrderDesk id={tarjetaId} users={users}/></div>
+                <div hidden={tab !== 'operacion'}><OrderDesk id={tarjetaId} users={users} dirty={setOpsDirty}/></div>
                 <div hidden={tab !== 'taller'}><Workshop key={tarjetaId} card={tarjeta} dirty={setWorkDirty} /></div>
                 {tab === 'info' && (
                   <div className="edit-form">
@@ -677,7 +688,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
                 </button>
                 <div className="footer-right">
                   <button className="btn-cancel" onClick={requestClose}>Cancelar</button>
-                  <button className="btn-save" onClick={handleSave} disabled={saving || statusSaving || showRemoteConflict || workDirty}>
+                  <button className="btn-save" onClick={handleSave} disabled={saving || statusSaving || showRemoteConflict || workDirty || opsDirty}>
                     {saving ? <><i className="fas fa-spinner fa-spin"></i> Guardando...</> : <><i className="fas fa-check"></i> Guardar</>}
                   </button>
                 </div>

@@ -1,6 +1,6 @@
 import { useAuth } from '../contexts/AuthContext'
 import Transfer from './Transfer'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
@@ -25,10 +25,20 @@ type Detail = { row: Order; events: Entry[] }
 export default function OrderDesk({
   id,
   users,
+  dirty,
 }: {
+  dirty: (pending: boolean) => void
   id: number
   users: UserInfo[]
 }) {
+  const drafts = useRef(new Set<string>())
+  const [hasDraft, setHasDraft] = useState(false)
+  function draft(field: string, editing: boolean) {
+    if (editing) drafts.current.add(field)
+    else drafts.current.delete(field)
+    setHasDraft(drafts.current.size > 0)
+    dirty(drafts.current.size > 0)
+  }
   const { user } = useAuth()
   const client = useQueryClient()
   const key = ['ops-order', id]
@@ -39,6 +49,7 @@ export default function OrderDesk({
     refetchOnWindowFocus: false,
   })
   const [message, setMessage] = useState('')
+  const [reset, setReset] = useState(0)
   const [busy, setBusy] = useState(false)
   const [print, setPrint] = useState(false)
   const [error, setError] = useState('')
@@ -62,6 +73,16 @@ export default function OrderDesk({
     users.find((u) => u.id === owner)?.full_name || 'Sin asignar'
   const send = async (action: string, fields: Record<string, unknown> = {}) => {
     if (busy) return false
+    if (!navigator.onLine) {
+      setError('Sin conexión. Conserva la ventana abierta y vuelve a guardar al reconectar.')
+      return false
+    }
+    const field = action === 'reasignar' ? 'reasignar-' + (fields.value ?? '') : action
+    if (['etapa','automatico','reasignar'].includes(action)
+      && [...drafts.current].some(k => k !== field && !(action === 'reasignar' && k.startsWith('reasignar-')))) {
+      setError('Guarda o descarta primero los cambios pendientes de Operación.')
+      return false
+    }
     setBusy(true)
     setMessage('')
     setError('')
@@ -73,6 +94,7 @@ export default function OrderDesk({
         status: r.status,
         ...fields,
       })
+      draft(field, false)
       client.setQueryData(key, updated)
       for (const k of [
         'ops',
@@ -84,7 +106,7 @@ export default function OrderDesk({
       ])
         void client.invalidateQueries({ queryKey: [k] })
       if (action === 'contacto') setContact('')
-      setExtra(false)
+      if (action === 'tarea') setExtra(false)
       setMessage('Guardado en la orden #' + id)
       return true
     } catch (e) {
@@ -109,7 +131,11 @@ export default function OrderDesk({
   )
   const done = r.status === 'listos'
   return (
-    <div className="desk">
+    <div className="desk" onChangeCapture={e => {
+      const input = e.target as HTMLInputElement
+      const field = input.closest('form')?.dataset.draft
+      if (field) draft(field, true)
+    }}>
       <div className="desk-title">
         <div>
           <small>
@@ -155,6 +181,12 @@ export default function OrderDesk({
           <button
             onClick={() => {
               setError('')
+              if (drafts.current.size && !confirm('¿Recargar la orden? Se descartarán los cambios de Operación.')) return
+              drafts.current.clear(); setHasDraft(false)
+              dirty(false)
+              setContact('')
+              setExtra(false)
+              setReset(n => n + 1)
               void refetch()
             }}
           >
@@ -163,14 +195,23 @@ export default function OrderDesk({
         </div>
       )}
       {message && <div role="status">{message}</div>}
+      {hasDraft && <button type="button" disabled={busy} onClick={() => {
+        if (!confirm('¿Descartar los cambios sin guardar de Operación?')) return
+        drafts.current.clear(); setHasDraft(false)
+        dirty(false)
+        setContact('')
+        setExtra(false)
+        setReset(n => n + 1)
+        setError('')
+      }}>Descartar borradores de Operación</button>}
       {!done && (
-        <fieldset disabled={busy}>
+        <fieldset key={reset} disabled={busy}>
           <section>
             <h3>Avanzar en el taller</h3>
             {r.blocked && <p>Bloqueada · {r.blocked}</p>}
             {r.decision !== 'borrador' && <p>Cotización {r.decision}</p>}
             {r.phase === 'calidad' && !r.quality && (
-              <form
+              <form data-draft="calidad"
                 onSubmit={(e) => {
                   const f = form(e)
                   void send('calidad', {
@@ -232,12 +273,13 @@ export default function OrderDesk({
           </section>
           <section>
             <h3>Compromisos</h3>
-            {mayEdit(r) && <Transfer people={users} owner={r.owner} send={send}/>}
+            {mayEdit(r) && <Transfer people={users} owner={r.owner} send={send} onCancel={() => draft('reasignar-',false)}/>}
             {r.manual && mayEdit(r) && <button type="button" onClick={() => {
               if (confirm('¿Restaurar la acción de la etapa y la fecha límite a las 18 h?')) void send('automatico')
             }}>Volver a automático</button>}
             {!mayEdit(r) && !extra && <button type="button" onClick={() => setExtra(true)}>+ Otra tarea</button>}
             {(mayEdit(r) || extra) && <form
+              data-draft={extra ? 'tarea' : 'compromiso'}
               key={JSON.stringify([r.task,r.due,r.owner,extra])}
               onSubmit={(e) => {
                 const f = form(e)
@@ -285,7 +327,12 @@ export default function OrderDesk({
               <button className="op-primary">
                 {extra ? 'Añadir tarea' : 'Guardar compromiso'}
               </button>
-              <button type="button" onClick={() => setExtra(!extra)}>
+              <button type="button" onClick={() => {
+                const field = extra ? 'tarea' : 'compromiso'
+                if (drafts.current.has(field) && !confirm('¿Descartar los cambios de esta tarea?')) return
+                draft(field, false)
+                setExtra(!extra)
+              }}>
                 {extra ? 'Cancelar' : '+ Otra tarea'}
               </button>
             </form>}
@@ -298,7 +345,7 @@ export default function OrderDesk({
                   </small>
                   {!t.done && <small>{t.attention?.reasons.join(' · ')}</small>}
                 </span>
-                {mayEdit(t) && !t.done && <Transfer people={users} owner={t.owner} taskId={t.id} send={send}/>}
+                {mayEdit(t) && !t.done && <Transfer people={users} owner={t.owner} taskId={t.id} send={send} onCancel={() => draft('reasignar-' + t.id,false)}/>}
                 {(mayEdit(t) || !users.some(u => u.id === t.owner && u.is_active)) && <button
                   onClick={() =>
                     void send(t.done ? 'deshacer' : 'completar', {
@@ -316,6 +363,7 @@ export default function OrderDesk({
               <MapPin size={18} /> Custodia física
             </h3>
             <form
+              data-draft="custodia"
               key={r.location}
               onSubmit={(e) => {
                 const f = form(e)
@@ -367,7 +415,7 @@ export default function OrderDesk({
               <textarea
                 maxLength={500}
                 value={contact}
-                onChange={(e) => setContact(e.target.value)}
+                onChange={(e) => { setContact(e.target.value); draft('contacto', !!e.target.value) }}
               />
             </label>
             {link && (

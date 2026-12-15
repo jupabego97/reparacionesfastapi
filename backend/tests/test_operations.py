@@ -130,3 +130,19 @@ def test_secondary_task_permissions(sample_tarjeta, auth_headers, tech_headers, 
     result = change(tech_headers, card, "completar", value=task)
     assert result["tasks"][0]["done"]
     change(auth_headers, card, "reasignar", 409, value=task, owner=admin_user[0].id, note="Ruta")
+
+
+def test_automatic_action_preserves_custom_due(sample_tarjeta, auth_headers, admin_user):
+    card = sample_tarjeta
+    owner = admin_user[0].id
+    due = "2027-01-01T14:00"
+    row = change(auth_headers, card, "compromiso", owner=owner, value="Revisar puerto", due=due)
+    first_version = row["version"]
+    updated = change(auth_headers, card, "verificar", expected=422)
+    assert updated is None
+    saved = change(auth_headers, card, "custodia", value="Mesa 2")
+    assert saved["due"] == due and saved["task"] == "Revisar puerto"
+    change(auth_headers, card, "automatico", expected=409, version=first_version)
+    result = change(auth_headers, card, "automatico")
+    assert result["due"] == result["deadline"] + "T18:00"
+    assert result["owner"] == owner

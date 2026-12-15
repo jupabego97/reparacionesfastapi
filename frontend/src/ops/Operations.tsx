@@ -95,6 +95,7 @@ type Props = {
 export default function Operations({ page, user, users, open, go }: Props) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
+  const [actor, setActor] = useState('')
   const [days, setDays] = useState(90)
   const [limit, setLimit] = useState(60)
   const query = useQuery({
@@ -173,6 +174,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
   let rows = options.find(([label]) => label === filter)?.[1] || source
   if (!options.length && filter)
     rows = rows.filter((r) => r.phase === filter || r.decision === filter)
+  if (page === 'atencion' && actor) rows = rows.filter(r => String(r.owner) === actor)
   const entries = rows.filter((r) =>
     keyText(
       [
@@ -430,6 +432,8 @@ export default function Operations({ page, user, users, open, go }: Props) {
                 <option value="inicio">Inicio</option>
                 <option value="tablero">Reparaciones</option>
                 <option value="mias">Mi trabajo</option>
+                <option value="atencion">Seguimiento</option>
+                <option value="etapas">Etapas</option>
               </select>
             </label>
           </section>
@@ -462,6 +466,10 @@ export default function Operations({ page, user, users, open, go }: Props) {
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>
+              {page === 'atencion' && <select aria-label="Filtrar responsable" value={actor} onChange={e => setActor(e.target.value)}>
+                <option value="">Todo el equipo</option>
+                {users.filter(u => u.is_active).map(u => <option key={u.id} value={u.id}>{u.full_name || u.username}</option>)}
+              </select>}
               {!options.length && (
                 <select
                   aria-label="Filtro"
@@ -500,7 +508,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
                   .map(([k, label]) => {
                     const group = entries
                       .filter((r) => r.phase === k)
-                      .sort((a, b) => a.due.localeCompare(b.due))
+                      .sort((a, b) => (a.attention?.rank ?? 4) - (b.attention?.rank ?? 4) || a.due.localeCompare(b.due))
                     return (
                       <section key={k}>
                         <h3>
@@ -515,6 +523,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
                             {r.equipment || r.problem}
                             <span>{r.task}</span>
                             <small>{owner(r.owner)}</small>
+                            {r.attention?.escalated && <strong style={{color:'var(--alert)'}}>Escalado · {r.attention.reasons.join(' · ')}</strong>}
                             <b
                               style={{
                                 color:
