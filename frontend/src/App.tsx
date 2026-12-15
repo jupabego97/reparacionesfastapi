@@ -1,3 +1,4 @@
+import Finder from './ops/Finder';
 import { Capacity } from './components/Workshop';
 import { patchBoards } from './utils/boardCache';
 import { useState, useEffect, lazy, Suspense, useCallback, useRef, useMemo } from 'react';
@@ -695,6 +696,7 @@ export default function App() {
             <i className="fas fa-plus"></i> <span className="btn-text">Nueva</span>
           </button>
 
+          {user && <Finder uid={user.id} open={setEditCardId}/>}
           <NotificationCenter onOpenTarjeta={id => setEditCardId(id)} />
 
           <button className="header-btn" onClick={toggleTheme} title="Cambiar tema" aria-label="Cambiar tema">

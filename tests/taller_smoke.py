@@ -17,11 +17,18 @@ with sync_playwright() as pw:
     page.get_by_label("Contraseña", exact=True).fill(os.environ["DEFAULT_ADMIN_PASSWORD"])
     page.get_by_role("button", name="Entrar al taller").click()
     expect(page.get_by_text("Operación del taller", exact=True)).to_be_visible()
-    try:
-        page.get_by_text("Cliente simulado", exact=True).first.click()
-    except Exception:
-        print(page.locator("body").inner_text()[:1400])
-        raise
+    page.get_by_role("button", name="Seguimiento", exact=True).click()
+    page.get_by_role("button", name="Por asignar", exact=False).click()
+    expect(page.get_by_text("Cliente simulado", exact=True).first).to_be_visible()
+    page.keyboard.press("Control+k")
+    page.get_by_label("Orden, cliente, teléfono o serie").fill("simulado")
+    expect(page.locator(".find-result")).to_have_count(1)
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="Asignar responsable", exact=True).click()
+    page.get_by_label("Nuevo responsable").select_option(index=1)
+    page.get_by_label("Motivo del cambio").fill("Inicio de turno")
+    page.get_by_role("button", name="Confirmar asignación").click()
+    expect(page.get_by_text("Inicio de turno", exact=False).first).to_be_visible()
     page.get_by_label("Estante, mesa o casillero").fill("A-03")
     page.get_by_role("button", name="Registrar ubicación").click()
     expect(page.get_by_text("Verifiqué en A-03")).to_be_visible()

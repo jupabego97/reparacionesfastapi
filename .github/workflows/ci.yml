@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'qa/taller-22-e0caeca']
 
 jobs:
   backend:

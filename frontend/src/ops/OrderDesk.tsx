@@ -1,3 +1,5 @@
+import { useAuth } from '../contexts/AuthContext'
+import Transfer from './Transfer'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -13,6 +15,8 @@ type Entry = {
   by: string
   note?: string
   value?: string
+  owner?: number
+  previousOwner?: number | null
   previous?: string
   task?: string
   due?: string
@@ -25,6 +29,7 @@ export default function OrderDesk({
   id: number
   users: UserInfo[]
 }) {
+  const { user } = useAuth()
   const client = useQueryClient()
   const key = ['ops-order', id]
   const path = 'operaciones/' + id
@@ -47,6 +52,8 @@ export default function OrderDesk({
       </p>
     )
   const r = data.row
+  const mayEdit = (item: {owner: number | null; attention?: {orphan: boolean}}) =>
+    user?.role === 'admin' || item.owner === user?.id || item.attention?.orphan || !item.owner
   const url = location.origin + '/#/orden/' + id
   const places = client
     .getQueriesData<Report>({ queryKey: ['ops'] })
@@ -54,7 +61,7 @@ export default function OrderDesk({
   const person = (owner: number | null) =>
     users.find((u) => u.id === owner)?.full_name || 'Sin asignar'
   const send = async (action: string, fields: Record<string, unknown> = {}) => {
-    if (busy) return
+    if (busy) return false
     setBusy(true)
     setMessage('')
     setError('')
@@ -79,8 +86,10 @@ export default function OrderDesk({
       if (action === 'contacto') setContact('')
       setExtra(false)
       setMessage('Guardado en la orden #' + id)
+      return true
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar')
+      return false
     } finally {
       setBusy(false)
     }
@@ -123,6 +132,11 @@ export default function OrderDesk({
           <Printer size={16} /> Etiqueta QR
         </button>
       </div>
+      {!done && <div className="nano-signals" data-rank={r.attention?.rank}>
+        <b>{r.attention?.escalated ? 'Escalado · ' : ''}{r.manual ? 'Compromiso personalizado' : 'Acción automática'}</b>
+        <span>{r.attention?.reasons.join(' · ') || 'Dentro del plazo'}</span>
+        <small>Última actividad · {dateText(r.activity)}</small>
+      </div>}
       {print &&
         createPortal(
           <div className="print-qr">
@@ -218,13 +232,18 @@ export default function OrderDesk({
           </section>
           <section>
             <h3>Compromisos</h3>
-            <form
+            {mayEdit(r) && <Transfer people={users} owner={r.owner} send={send}/>}
+            {r.manual && mayEdit(r) && <button type="button" onClick={() => {
+              if (confirm('¿Restaurar la acción de la etapa y la fecha límite a las 18 h?')) void send('automatico')
+            }}>Volver a automático</button>}
+            {!mayEdit(r) && !extra && <button type="button" onClick={() => setExtra(true)}>+ Otra tarea</button>}
+            {(mayEdit(r) || extra) && <form
               key={JSON.stringify([r.task,r.due,r.owner,extra])}
               onSubmit={(e) => {
                 const f = form(e)
                 void send(extra ? 'tarea' : 'compromiso', {
                   value: f.get('task'),
-                  owner: Number(f.get('owner')),
+                  owner: Number(f.get('owner') || r.owner),
                   due: f.get('due'),
                 })
               }}
@@ -241,7 +260,8 @@ export default function OrderDesk({
               <div className="op-pair">
                 <label>
                   Responsable
-                  <select name="owner" required defaultValue={r.owner || ''}>
+                  <select name="owner" required defaultValue={extra ? user?.id : r.owner || ''}
+                    disabled={!extra && !!r.owner}>
                     <option value="">Seleccionar</option>
                     {users
                       .filter((u) => u.is_active)
@@ -268,7 +288,7 @@ export default function OrderDesk({
               <button type="button" onClick={() => setExtra(!extra)}>
                 {extra ? 'Cancelar' : '+ Otra tarea'}
               </button>
-            </form>
+            </form>}
             {r.tasks?.map((t) => (
               <div key={t.id} className="desk-task">
                 <span>
@@ -276,8 +296,10 @@ export default function OrderDesk({
                   <small>
                     {person(t.owner)} · {dateText(t.due)}
                   </small>
+                  {!t.done && <small>{t.attention?.reasons.join(' · ')}</small>}
                 </span>
-                <button
+                {mayEdit(t) && !t.done && <Transfer people={users} owner={t.owner} taskId={t.id} send={send}/>}
+                {(mayEdit(t) || !users.some(u => u.id === t.owner && u.is_active)) && <button
                   onClick={() =>
                     void send(t.done ? 'deshacer' : 'completar', {
                       value: t.id,
@@ -285,7 +307,7 @@ export default function OrderDesk({
                   }
                 >
                   {t.done ? 'Reabrir' : 'Completar'}
-                </button>
+                </button>}
               </div>
             ))}
           </section>
@@ -371,6 +393,7 @@ export default function OrderDesk({
         {data.events.map((e, i) => (
           <div className="desk-event" key={i}>
             <b>{e.action}</b>{' '}
+            {e.action === 'Reasignación' && <span>{person(e.previousOwner ?? null)} → {person(e.owner ?? null)} · </span>}
             {e.previous && (phases[e.previous] || e.previous) + ' → '}
             {e.value && (phases[e.value] || e.value)} {e.task} {e.note}
             <small>

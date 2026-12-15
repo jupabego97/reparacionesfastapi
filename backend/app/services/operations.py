@@ -1,6 +1,6 @@
 """Estado operativo adicional. Las órdenes antiguas se proyectan sin escribir en ellas."""
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -78,8 +78,6 @@ def create_tables(conn):
 
 
 def local_time():
-    from datetime import UTC
-
     return now().replace(tzinfo=UTC).astimezone(BOGOTA).replace(tzinfo=None)
 
 
@@ -90,7 +88,7 @@ def stamp():
 def project(card, ops, file):
     data = dict(ops.data) if ops else {}
     if data.get("status") != card.status:
-        for field in ("due", "task", "owner", "quality", "since"):
+        for field in ("due", "task", "owner", "quality", "since", "manual", "activity"):
             data.pop(field, None)
         data["phase"] = DEFAULT.get(card.status, "diagnostico")
     phase = data["phase"]
@@ -100,22 +98,35 @@ def project(card, ops, file):
         and file.decision in ("aprobada", "rechazada", "pendiente")
     ):
         phase = "aprobacion"
-        if phase != data["phase"]:
-            data.pop("task", None)
     data["phase"] = phase
     data["status"] = card.status
-    data.setdefault("owner", card.assigned_to)
+    # Conserva plazos y acciones personalizados anteriores a la introducción de manual.
+    deadline = card.due_date.date().isoformat() + "T18:00"
+    if "manual" not in data:
+        data["manual"] = data.get("due", deadline) != deadline or (
+            "task" in data and data["task"] not in STEPS.values()
+        )
+    if not data["manual"]:
+        data["due"] = deadline
+        data["task"] = STEPS[phase]
+    if not data.get("owner"):
+        data["owner"] = card.assigned_to
     data.setdefault("due", card.due_date.date().isoformat() + "T18:00")
     data.setdefault("task", STEPS[phase])
     if (
         phase == "aprobacion"
+        and not data["manual"]
         and file
         and file.decision == "aprobada"
         and data["task"] == STEPS["aprobacion"]
     ):
         data["task"] = "Programar reparación o solicitar repuesto"
-    if phase == "aprobacion" and file and file.decision == "rechazada":
+    if not data["manual"] and phase == "aprobacion" and file and file.decision == "rechazada":
         data["task"] = STEPS["devolucion"]
+    if not data["manual"] and card.blocked_at:
+        data["task"] = "Resolver bloqueo y confirmar próximo paso"
+    elif not data["manual"] and phase == "calidad" and data.get("quality"):
+        data["task"] = "Pasar a entrega y avisar al cliente"
     if card.status == "listos":
         data.update(due=None, task=STEPS[phase])
     return data
@@ -206,6 +217,7 @@ def advance(db, card, data, file, target, user, note):
     if desired == "listos":
         data.update(location="", verified=None)
     data.update(
+        manual=False,
         phase=target,
         status=card.status,
         task=STEPS[target],
@@ -217,12 +229,19 @@ def advance(db, card, data, file, target, user, note):
 
 def summary(card, ops, file, admin):
     state = project(card, ops, file)
+    entered = {
+        "diagnosticada": card.diagnosticada_date,
+        "para_entregar": card.para_entregar_date,
+    }.get(card.status) or card.ingresado_date or card.start_date
+    dates = [entered, file.decided if file else None]
+    activity = [d.replace(tzinfo=UTC).astimezone(BOGOTA).replace(tzinfo=None).isoformat(timespec="minutes")
+                for d in dates if d]
+    activity.extend(state[k] for k in ("activity", "since", "contact") if state.get(k))
+    state["activity"] = max(activity)
     sheet = file.data if file else {}
     days = sheet.get("garantia", 0)
     expires = None
     if card.entregados_date and days and card.status == "listos" and state["phase"] != "devuelto":
-        from datetime import UTC
-
         expires = (
             card.entregados_date.replace(tzinfo=UTC).astimezone(BOGOTA).date()
             + timedelta(days=days)
@@ -240,8 +259,8 @@ def summary(card, ops, file, admin):
         }
     return {
         "id": card.id,
-        "name": card.owner_name,
-        "phone": card.whatsapp_number,
+        "name": card.owner_name or "Cliente",
+        "phone": card.whatsapp_number or "",
         "equipment": " ".join(sheet.get(k, "") for k in ("marca", "modelo", "serial")).strip(),
         "problem": (card.problem or "")[:180],
         "blocked": (card.blocked_reason or "Sin motivo registrado") if card.blocked_at else None,
