@@ -3,6 +3,7 @@ import json
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -68,7 +69,13 @@ def _ensure_default_columns(db: Session) -> None:
     if db.query(KanbanColumn).count() == 0:
         for col_data in DEFAULT_COLUMNS:
             db.add(KanbanColumn(**col_data))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            keys = {col.key for col in db.query(KanbanColumn).all()}
+            if not all(c["key"] in keys for c in DEFAULT_COLUMNS):
+                raise
 
 
 @router.get("/kanban/rules")
@@ -148,6 +155,18 @@ def create_columna(data: ColumnCreate, db: Session = Depends(get_db)):
     return col.to_dict()
 
 
+@router.put("/columnas/reorder")
+def reorder_columnas(data: ColumnReorder, db: Session = Depends(get_db)):
+    for item in data.columns:
+        col = db.query(KanbanColumn).filter(KanbanColumn.id == item["id"]).first()
+        if col:
+            col.position = item["position"]
+    db.commit()
+    return {"ok": True}
+
+
+# ==================== TAGS (Mejora #10) ====================
+
 @router.put("/columnas/{col_id}")
 def update_columna(col_id: int, data: ColumnUpdate, db: Session = Depends(get_db)):
     col = db.query(KanbanColumn).filter(KanbanColumn.id == col_id).first()
@@ -174,18 +193,6 @@ def delete_columna(col_id: int, db: Session = Depends(get_db)):
     db.commit()
     return None
 
-
-@router.put("/columnas/reorder")
-def reorder_columnas(data: ColumnReorder, db: Session = Depends(get_db)):
-    for item in data.columns:
-        col = db.query(KanbanColumn).filter(KanbanColumn.id == item["id"]).first()
-        if col:
-            col.position = item["position"]
-    db.commit()
-    return {"ok": True}
-
-
-# ==================== TAGS (Mejora #10) ====================
 
 @router.get("/tags")
 def get_tags(db: Session = Depends(get_db)):

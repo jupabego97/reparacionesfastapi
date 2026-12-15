@@ -1,101 +1,46 @@
-import { useState } from 'react';
-import { useAuth } from '../contexts/AuthContext';
-
-const AVATAR_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#00ACC1', '#6366f1'];
+import { useState } from 'react'
+import { useAuth } from '../contexts/AuthContext'
 
 export default function LoginScreen() {
-  const { login, register } = useAuth();
-  const [isLogin, setIsLogin] = useState(true);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [avatarColor, setAvatarColor] = useState('#00ACC1');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      if (isLogin) {
-        await login(username, password);
-      } else {
-        await register({ username, password, full_name: fullName || username, email: email || undefined, avatar_color: avatarColor });
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Error de autenticacion';
-      setError(message);
-    }
-    setLoading(false);
-  };
-
-  return (
-    <div className="login-screen">
-      <div className="login-card">
-        <div className="login-header">
-          <div className="login-logo">
-            <i className="fas fa-microchip"></i>
-          </div>
-          <h1>Nanotronics</h1>
-          <p>Sistema de Reparaciones</p>
-        </div>
-
-        <div className="login-tabs">
-          <button className={`login-tab ${isLogin ? 'active' : ''}`} onClick={() => setIsLogin(true)}>
-            <i className="fas fa-sign-in-alt"></i> Ingresar
-          </button>
-          <button className={`login-tab ${!isLogin ? 'active' : ''}`} onClick={() => setIsLogin(false)}>
-            <i className="fas fa-user-plus"></i> Registrarse
-          </button>
-        </div>
-
-        {error && <div className="login-error"><i className="fas fa-exclamation-triangle"></i> {error}</div>}
-
-        <form onSubmit={handleSubmit} className="login-form">
-          <div className="form-group">
-            <label><i className="fas fa-user"></i> Usuario</label>
-            <input type="text" value={username} onChange={e => setUsername(e.target.value)} required placeholder="admin" autoFocus />
-          </div>
-          <div className="form-group">
-            <label><i className="fas fa-lock"></i> Contrasena</label>
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} required placeholder="******" />
-          </div>
-
-          {!isLogin && (
-            <>
-              <div className="form-group">
-                <label><i className="fas fa-id-card"></i> Nombre completo</label>
-                <input type="text" value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Juan Perez" />
-              </div>
-              <div className="form-group">
-                <label><i className="fas fa-envelope"></i> Email (opcional)</label>
-                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="juan@email.com" />
-              </div>
-              <div className="form-group">
-                <label><i className="fas fa-palette"></i> Color de avatar</label>
-                <div className="avatar-colors">
-                  {AVATAR_COLORS.map(c => (
-                    <button key={c} type="button" className={`avatar-color-btn ${avatarColor === c ? 'selected' : ''}`}
-                      style={{ background: c }} onClick={() => setAvatarColor(c)} />
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-
-          <button type="submit" className="login-submit" disabled={loading}>
-            {loading ? <><i className="fas fa-spinner fa-spin"></i> Espere...</> : isLogin ? 'Ingresar' : 'Crear cuenta'}
-          </button>
-
-          {isLogin && (
-            <p className="login-hint">
-              <i className="fas fa-info-circle"></i> Primera vez? Credenciales: <strong>admin / admin123</strong>
-            </p>
-          )}
-        </form>
+  const { login } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const [error, setError] = useState('')
+  return <main className="nano-entry">
+    <section>
+      <div className="nano-brand">
+        <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+          <rect width="42" height="42" rx="13" fill="#11433f"/>
+          <path d="M11 30V12h4l12 18h4V12" stroke="#97f4d9" strokeWidth="4" strokeLinejoin="round" fill="none"/>
+        </svg>
+        Nanotronics
       </div>
-    </div>
-  );
+      <small>SERVICIO TÉCNICO  /  V2</small>
+      <h1>Tu taller</h1>
+      <p>Ingresa con tu cuenta de Nanotronics.</p>
+      <form onSubmit={async e => {
+        e.preventDefault()
+        const fields = new FormData(e.currentTarget)
+        setBusy(true)
+        setError('')
+        try {
+          await login(String(fields.get('user')).trim(),String(fields.get('password')))
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión')
+        } finally {
+          setBusy(false)
+        }
+      }}>
+        <label>Usuario<input name="user" required autoComplete="username" autoCapitalize="none" /></label>
+        <label htmlFor="clave">Contraseña</label>
+        <div className="nano-key">
+          <input id="clave" name="password" required type={visible?'text':'password'} autoComplete="current-password" />
+          <button type="button" aria-pressed={visible} onClick={()=>setVisible(!visible)}>{visible?'Ocultar':'Mostrar'}</button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <button className="nano-enter" disabled={busy}>{busy?'Ingresando…':'Entrar al taller'} <span>→</span></button>
+      </form>
+      <footer>Base compartida · Los cambios se reflejan en la operación real.</footer>
+    </section>
+  </main>
 }

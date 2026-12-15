@@ -72,3 +72,25 @@ describe('local card updates', () => {
     expect(wasRecentLocalCardUpdate(100)).toBe(false);
   });
 });
+
+it('retira las eliminadas incluso si llegan como actualización', () => {
+  const item = card({id:42,columna:'ingresado'})
+  const data = applyCardPatch(board([item],{ingresado:1}), {...item,eliminado:true})
+  expect(data?.pages[0].tarjetas).toHaveLength(0)
+  expect(data?.pages[0].column_totals?.ingresado).toBe(0)
+})
+
+it('mantiene independientes las vistas y excluye entregadas de pendientes', async () => {
+  const {QueryClient} = await import('@tanstack/react-query')
+  const {patchBoards} = await import('./boardCache')
+  const {cardMatchesOperationalView} = await import('./operationalViews')
+  const qc = new QueryClient()
+  const all = ['tarjetas-board','','','','','','']
+  const low = ['tarjetas-board','','','baja','','','']
+  const item = card({id:2,columna:'listos',prioridad:'alta',fecha_limite:'2026-12-12'})
+  for(const key of [all,low]) qc.setQueryData(key,{pages:[{tarjetas:[]}],pageParams:[undefined]})
+  patchBoards(qc,(data,filters)=>applyCardPatch(data,item,filters))
+  expect(qc.getQueryData<BoardInfiniteData>(all)?.pages[0].tarjetas).toHaveLength(1)
+  expect(qc.getQueryData<BoardInfiniteData>(low)?.pages[0].tarjetas).toHaveLength(0)
+  expect(cardMatchesOperationalView(item,'due_today',new Date('2026-12-12T12:00:00Z'))).toBe(false)
+})

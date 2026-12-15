@@ -29,7 +29,7 @@ def create_db_engine():
         return create_engine(
             url,
             connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
+            poolclass=StaticPool if url in {"sqlite://", "sqlite:///:memory:"} else None,
         )
     return create_engine(
         url,

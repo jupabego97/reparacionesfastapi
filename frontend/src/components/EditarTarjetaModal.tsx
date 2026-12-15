@@ -1,10 +1,12 @@
+import OrderDesk from '../ops/OrderDesk';
+import Workshop from './Workshop';
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import type { TarjetaBoardItem, TarjetaDetail, SubTask, CommentItem, Tag, UserInfo, TarjetaUpdate, TarjetaMediaItem, KanbanColumn, HistorialEntry, KanbanRules } from '../api/client';
 import { formatAuditAction, formatAuditDetails } from '../utils/auditLabels';
 import { formatRelativeTime } from '../utils/formatRelativeTime';
-import { applyCardPatch, markLocalCardUpdate, type BoardInfiniteData } from '../utils/boardCache';
+import { patchBoards, applyCardPatch, markLocalCardUpdate, type BoardInfiniteData } from '../utils/boardCache';
 import { canMoveToColumn, type BoardFilters } from '../utils/boardMoves';
 import ConfirmModal from './ConfirmModal';
 
@@ -15,7 +17,7 @@ interface Props {
   boardFilters?: BoardFilters;
 }
 
-type TabKey = 'info' | 'subtasks' | 'comments' | 'history' | 'photos';
+type TabKey = 'operacion' | 'taller' | 'info' | 'subtasks' | 'comments' | 'history' | 'photos';
 
 const PRIORIDADES = [
   { value: 'alta', label: 'Alta', color: '#ef4444' },
@@ -23,9 +25,12 @@ const PRIORIDADES = [
   { value: 'baja', label: 'Baja', color: '#22c55e' },
 ];
 
-export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevision = 0, boardFilters }: Props) {
+export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevision = 0 }: Props) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<TabKey>('info');
+  const revision = useRef<string | undefined>(undefined);
+  const [opsDirty, setOpsDirty] = useState(false);
+  const [workDirty,setWorkDirty] = useState(false);
+  const [tab, setTab] = useState<TabKey>('operacion');
   const [showDelete, setShowDelete] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [remoteConflictDismissed, setRemoteConflictDismissed] = useState(0);
@@ -53,7 +58,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     }
   }, []);
 
-  const { data: tarjeta, isLoading: loadingTarjeta } = useQuery<TarjetaDetail>({
+  const { data: tarjeta, isLoading: loadingTarjeta, isError: failed } = useQuery<TarjetaDetail>({
     queryKey: ['tarjeta-detail', tarjetaId],
     queryFn: () => api.getTarjetaById(tarjetaId),
   });
@@ -105,6 +110,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     const already = hydratedFor.current;
     if (already && already.id === tarjetaId && already.nonce === hydrateNonce) return;
     hydratedFor.current = { id: tarjetaId, nonce: hydrateNonce };
+    revision.current = tarjeta.revision;
     applyTarjetaToForm(tarjeta);
   }, [tarjeta, tarjetaId, hydrateNonce]);
 
@@ -124,8 +130,8 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     qc.setQueryData<TarjetaDetail>(['tarjeta-detail', tarjetaId], current => (
       current ? { ...current, ...updated } : updated as TarjetaDetail
     ));
-    qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated, boardFilters));
-  }, [qc, tarjetaId, boardFilters]);
+    patchBoards(qc, (old, filters) => applyCardPatch(old, updated, filters));
+  }, [qc, tarjetaId]);
 
   // Card-specific data — only fetch when the relevant tab is active
   const { data: subtasks = [], refetch: refetchSubtasks } = useQuery({
@@ -203,6 +209,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     setSaving(true);
     try {
       await updateMut.mutateAsync({
+        revision: revision.current,
         nombre_propietario: form.nombre_propietario,
         problema: form.problema,
         whatsapp: form.whatsapp,
@@ -216,6 +223,9 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
         notas_costo: form.notas_costo || null,
         tags: selectedTags,
       });
+    } catch (e) {
+      setStatusError(e instanceof Error ? e.message : "No se pudo guardar");
+      setTab("info");
     } finally {
       setSaving(false);
     }
@@ -253,7 +263,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
     }
 
     const previous = tarjeta;
-    const payload: TarjetaUpdate = { columna: nextCol };
+    const payload: TarjetaUpdate = { columna: nextCol, revision: revision.current };
     const required = kanbanRules?.transition_requirements?.[nextCol] || [];
     if (required.includes('asignado_a')) payload.asignado_a = cardFromForm.asignado_a;
     if (required.includes('notas_tecnicas')) payload.notas_tecnicas = form.notas_tecnicas || '';
@@ -284,6 +294,7 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
 
     try {
       const updated = await api.updateTarjeta(tarjetaId, payload);
+      revision.current = updated.revision;
       syncCardToCaches(updated);
       void qc.invalidateQueries({ queryKey: ['historial', tarjetaId] });
     } catch (err) {
@@ -331,12 +342,25 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
       || form.prioridad !== (tarjeta.prioridad || 'media')
       || form.columna !== (tarjeta.columna || '')
       || String(form.asignado_a ?? '') !== String(tarjeta.asignado_a ?? '')
+      || String(form.costo_estimado ?? '') !== String(tarjeta.costo_estimado ?? '')
+      || String(form.costo_final ?? '') !== String(tarjeta.costo_final ?? '')
+      || form.notas_costo !== (tarjeta.notas_costo || '')
       || tagIds !== selected
     );
   }, [tarjeta, form, selectedTags]);
 
+  useEffect(() => {
+    if (!opsDirty && !isDirty && !workDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [opsDirty, isDirty, workDirty]);
+
   const requestClose = () => {
-    if (isDirty) {
+    if (isDirty || workDirty || opsDirty) {
       setShowDiscardConfirm(true);
       return;
     }
@@ -355,10 +379,10 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
 
   return (
     <>
-      <div className="modal-overlay" onClick={requestClose} onKeyDown={handleKeyDown}>
-        <div className="modal-pro modal-lg" ref={modalRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="edit-tarjeta-title">
+      <div className="modal-overlay" onClick={requestClose} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();requestClose()}else handleKeyDown(e)}}>
+        <div className="modal-pro modal-lg op-detail" ref={modalRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="edit-tarjeta-title">
           <div className="modal-pro-header">
-            <h3 id="edit-tarjeta-title"><i className="fas fa-pen-fancy"></i> Editar Reparacion #{tarjetaId}</h3>
+            <h3 id="edit-tarjeta-title"><i className="fas fa-pen-fancy"></i> Orden #{tarjetaId} · {tarjeta?.nombre_propietario}</h3>
             <button className="modal-close" onClick={requestClose} aria-label="Cerrar"><i className="fas fa-times"></i></button>
           </div>
 
@@ -372,13 +396,15 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
             </div>
           )}
 
-          {loadingTarjeta || !tarjeta ? (
+          {failed ? <p role="alert">No se pudo cargar la orden. Comprueba el número y la conexión.</p> : loadingTarjeta || !tarjeta ? (
             <div className="modal-pro-body"><div className="app-loading"><div className="spinner-large"></div></div></div>
           ) : (
             <>
               <div className="modal-tabs">
                 {[
+                  { key: 'operacion', icon: 'fas fa-route', label: 'Operación', tooltip: 'Compromisos y custodia' },
                   { key: 'info', icon: 'fas fa-info-circle', label: 'Info', tooltip: 'Informacion y costos' },
+                  { key: 'taller', icon: 'fas fa-toolbox', label: 'Taller', tooltip: 'Equipo, presupuesto y garantía' },
                   { key: 'subtasks', icon: 'fas fa-tasks', label: `Tareas (${subtasks.length})`, tooltip: 'Subtareas' },
                   { key: 'comments', icon: 'fas fa-comments', label: `Comentarios (${comments.length})`, tooltip: 'Comentarios' },
                   { key: 'history', icon: 'fas fa-history', label: 'Historial', tooltip: 'Historial' },
@@ -386,12 +412,14 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
                 ].map(t => (
                   <button key={t.key} className={`modal-tab ${tab === t.key ? 'active' : ''}`}
                     onClick={() => setTab(t.key as TabKey)} data-tooltip={t.tooltip}>
-                    <i className={t.icon}></i> <span>{t.label}</span>
+                    <i aria-hidden="true" className={t.icon}></i> <span>{t.label}</span>
                   </button>
                 ))}
               </div>
 
               <div className="modal-pro-body">
+                <div hidden={tab !== 'operacion'}><OrderDesk id={tarjetaId} users={users} dirty={setOpsDirty}/></div>
+                <div hidden={tab !== 'taller'}><Workshop key={tarjetaId} card={tarjeta} dirty={setWorkDirty} /></div>
                 {tab === 'info' && (
                   <div className="edit-form">
                     <div className="form-row">
@@ -654,13 +682,13 @@ export default function EditarTarjetaModal({ tarjetaId, onClose, remoteEditRevis
                 )}
               </div>
 
-              <div className="modal-pro-footer">
+              <div className="modal-pro-footer" hidden={tab==='operacion'||tab==='taller'}>
                 <button className="btn-delete" onClick={() => setShowDelete(true)}>
                   <i className="fas fa-trash"></i> Eliminar
                 </button>
                 <div className="footer-right">
-                  <button className="btn-cancel" onClick={onClose}>Cancelar</button>
-                  <button className="btn-save" onClick={handleSave} disabled={saving || statusSaving || showRemoteConflict}>
+                  <button className="btn-cancel" onClick={requestClose}>Cancelar</button>
+                  <button className="btn-save" onClick={handleSave} disabled={saving || statusSaving || showRemoteConflict || workDirty || opsDirty}>
                     {saving ? <><i className="fas fa-spinner fa-spin"></i> Guardando...</> : <><i className="fas fa-check"></i> Guardar</>}
                   </button>
                 </div>

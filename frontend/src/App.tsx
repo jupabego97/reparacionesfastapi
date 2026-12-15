@@ -1,3 +1,6 @@
+import Finder from './ops/Finder';
+import { Capacity } from './components/Workshop';
+import { patchBoards } from './utils/boardCache';
 import { useState, useEffect, lazy, Suspense, useCallback, useRef, useMemo } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
@@ -15,7 +18,7 @@ import CalendarView from './components/CalendarView';
 import BulkActionsBar from './components/BulkActionsBar';
 import { EmptyState, ErrorState } from './components/UiState';
 import { useDebounce } from './hooks/useDebounce';
-import { useIsMobile } from './hooks/useIsMobile';
+import Operations, { Navigation } from './ops/Operations';
 import { API_BASE } from './api/client';
 import {
   applyActivityPatch,
@@ -90,6 +93,8 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 };
 
 async function fetchBoardCards(params: {
+  recientes: boolean;
+  vista: string;
   cursor?: string;
   page?: number;
   search?: string;
@@ -114,8 +119,8 @@ async function fetchBoardCards(params: {
 export default function App() {
   const { user, isAuthenticated, logout, loading: authLoading, token, refreshSession } = useAuth();
   const qc = useQueryClient();
-  const isMobile = useIsMobile();
-  const [mobileHome, setMobileHome] = useState(true);
+  const [section, setSection] = useState('')
+  const page = section || localStorage.getItem('nano-home-'+user?.id) || 'inicio'
   const reorderBufferRef = useRef<ReorderItem[]>([]);
   const reorderTimerRef = useRef<number | null>(null);
 
@@ -148,7 +153,11 @@ export default function App() {
   }, []);
 
   const [showNew, setShowNew] = useState(false);
-  const [editCardId, setEditCardId] = useState<number | null>(null);
+  const [editCardId, setEditCardId] = useState<number | null>(()=>Number(location.hash.match(/^#\/orden\/(\d+)$/)?.[1])||null);
+  useEffect(()=>{
+    if(!isAuthenticated)return
+    history.replaceState(null,'',editCardId?'#/orden/'+editCardId:location.pathname)
+  },[editCardId,isAuthenticated])
   const [showStats, setShowStats] = useState(false);
   const [statsTab, setStatsTab] = useState<'general' | 'desempeno'>('general');
   const [showDesempeno, setShowDesempeno] = useState(false);
@@ -159,7 +168,7 @@ export default function App() {
   const [operationalView, setOperationalView] = useState<OperationalViewId>('all');
   const [remoteEditRevision, setRemoteEditRevision] = useState(0);
   const [highlightCardIds, setHighlightCardIds] = useState<number[]>([]);
-  const boardFiltersRef = useRef(DEFAULT_FILTROS);
+  const [archive, setArchive] = useState(false);
   const editCardIdRef = useRef<number | null>(null);
 
   const [filtros, setFiltros] = useState(DEFAULT_FILTROS);
@@ -207,8 +216,8 @@ export default function App() {
   });
 
   const boardQueryKey = useMemo(
-    () => ['tarjetas-board', debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir] as const,
-    [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir],
+    () => ['tarjetas-board', debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive, operationalView] as const,
+    [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag, filtros.orden_por, filtros.orden_dir, archive, operationalView],
   );
   const {
     data: boardData,
@@ -222,6 +231,8 @@ export default function App() {
   } = useInfiniteQuery<TarjetasBoardResponse, Error, BoardInfiniteData, typeof boardQueryKey, BoardPageParam>({
     queryKey: boardQueryKey,
     queryFn: ({ pageParam }) => fetchBoardCards({
+      vista: operationalView,
+      recientes: !archive && !debouncedSearch && !filtros.estado,
       cursor: typeof pageParam === 'string' ? pageParam : undefined,
       page: typeof pageParam === 'number' ? pageParam : undefined,
       search: debouncedSearch || undefined,
@@ -244,7 +255,8 @@ export default function App() {
       }
       return undefined;
     },
-    refetchOnWindowFocus: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     staleTime: 30_000, // 30s — socket events keep data fresh between refetches
     enabled: isAuthenticated,
   });
@@ -267,25 +279,6 @@ export default function App() {
     if (operationalView === 'all') return tarjetas;
     return tarjetas.filter(t => cardMatchesOperationalView(t, operationalView));
   }, [tarjetas, operationalView]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !hasNextPage || isFetchingNextPage) return;
-    const delayMs = (boardData?.pages?.length ?? 0) <= 1 ? 250 : 150;
-    const runFetch = () => {
-      fetchNextPage().catch(() => undefined);
-    };
-    let idleId: number | undefined;
-    let timerId: number | undefined;
-    if (typeof requestIdleCallback !== 'undefined') {
-      idleId = requestIdleCallback(runFetch, { timeout: delayMs });
-    } else {
-      timerId = window.setTimeout(runFetch, delayMs);
-    }
-    return () => {
-      if (idleId != null && typeof cancelIdleCallback !== 'undefined') cancelIdleCallback(idleId);
-      if (timerId != null) window.clearTimeout(timerId);
-    };
-  }, [isAuthenticated, hasNextPage, isFetchingNextPage, fetchNextPage, boardData?.pages?.length]);
 
   const { data: columnas = [] } = useQuery<KanbanColumn[]>({
     queryKey: ['columnas'],
@@ -336,18 +329,6 @@ export default function App() {
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, []);
-
-  // Resetear a pantalla de inicio al volver de background (solo móvil, sin modal abierto)
-  useEffect(() => {
-    if (!isMobile) return;
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && !showNew && editCardId == null) {
-        setMobileHome(true);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isMobile, showNew, editCardId]);
 
   const applyOperationalView = useCallback((viewId: OperationalViewId) => {
     setOperationalView(viewId);
@@ -420,7 +401,10 @@ export default function App() {
     reorderBufferRef.current = [];
     reorderTimerRef.current = null;
     if (!items.length) return;
-    qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyReorderPatch(old, items, boardFiltersRef.current));
+    patchBoards(qc, (old, filters) => applyReorderPatch(old, items, filters));
+    // Una vista filtrada puede no tener la tarjeta que acaba de entrar.
+    void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
+    void qc.invalidateQueries({ queryKey: ['carga-v2'] });
   }, [qc]);
 
   const columnTotals = useMemo(() => {
@@ -438,19 +422,6 @@ export default function App() {
     }
     return tarjetas.length;
   }, [operationalView, displayTarjetas.length, columnTotals, tarjetas.length]);
-
-  const activeBoardFilters = useMemo(() => ({
-    search: debouncedSearch,
-    estado: filtros.estado,
-    prioridad: filtros.prioridad,
-    asignado_a: filtros.asignado_a,
-    cargador: filtros.cargador,
-    tag: filtros.tag,
-  }), [debouncedSearch, filtros.estado, filtros.prioridad, filtros.asignado_a, filtros.cargador, filtros.tag]);
-
-  useEffect(() => {
-    boardFiltersRef.current = { ...filtros, search: debouncedSearch };
-  }, [filtros, debouncedSearch]);
 
   const displayColumnas = useMemo(
     () => columnas.map(c => (c.key === 'listos' ? { ...c, title: 'Entregados' } : c)),
@@ -483,11 +454,14 @@ export default function App() {
     });
     let disposed = false;
     let refreshTriggered = false;
+    let connectedBefore = false;
     const showReconnecting = () => setConnStatus('connecting');
 
     s.on('connect', () => {
       refreshTriggered = false;
       setConnStatus('connected');
+      if (connectedBefore) void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
+      connectedBefore = true;
     });
     s.on('disconnect', () => {
       if (!disposed) setConnStatus(s.active ? 'connecting' : 'disconnected');
@@ -523,21 +497,27 @@ export default function App() {
     window.addEventListener('online', reconnectWhenOnline);
     document.addEventListener('visibilitychange', reconnectWhenVisible);
 
+    s.on('operacion', (payload: {id:number})=>{
+      void qc.invalidateQueries({queryKey:['ops']})
+      void qc.invalidateQueries({queryKey:['tarjetas-board']})
+      if(editCardIdRef.current===payload.id) void qc.invalidateQueries({queryKey:['ops-order',payload.id],refetchType:'none'})
+    })
     s.on('tarjeta_creada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
       const card = unwrapSocketData(payload);
       if (!card?.id) return;
-      const filters = boardFiltersRef.current;
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, card, filters));
+      void qc.invalidateQueries({queryKey:['ops']});
+      patchBoards(qc, (old, filters) => applyCardPatch(old, card, filters));
       pulseCard(card.id);
       setToast({ msg: `Nueva reparación: ${card.nombre_propietario || 'Cliente'}`, type: 'info' });
       qc.invalidateQueries({ queryKey: ['notificaciones'] });
+      void qc.invalidateQueries({ queryKey: ['carga-v2'] });
     });
 
     s.on('tarjeta_actualizada', (payload: SocketEnvelope<TarjetaBoardItem>) => {
       const card = unwrapSocketData(payload);
       if (!card?.id) return;
-      const filters = boardFiltersRef.current;
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, card, filters));
+      void qc.invalidateQueries({queryKey:['ops']});
+      patchBoards(qc, (old, filters) => applyCardPatch(old, card, filters));
       if (editCardIdRef.current === card.id) {
         if (!wasRecentLocalCardUpdate(card.id)) {
           setRemoteEditRevision(v => v + 1);
@@ -546,11 +526,13 @@ export default function App() {
         pulseCard(card.id);
       }
       qc.invalidateQueries({ queryKey: ['notificaciones'] });
+      void qc.invalidateQueries({ queryKey: ['carga-v2'] });
     });
 
     s.on('tarjeta_eliminada', (payload: SocketEnvelope<{ id: number }>) => {
       const data = unwrapSocketData(payload);
       if (!data?.id) return;
+      void qc.invalidateQueries({ queryKey: ['carga-v2'] });
       qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => removeCardPatch(old, data.id));
     });
 
@@ -591,6 +573,7 @@ export default function App() {
   }, [isAuthenticated, token, qc, flushReorderBuffer, pulseCard, refreshSession]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (editCardIdRef.current || !isAuthenticated) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
       if (e.key === 'n' || e.key === 'N') { e.preventDefault(); setShowNew(true); }
       else if (e.key === 'd' || e.key === 'D') { e.preventDefault(); setShowDesempeno(true); }
@@ -627,7 +610,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [selectMode]);
+  }, [selectMode,isAuthenticated]);
 
   const toggleSelect = useCallback((id: number) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -636,7 +619,7 @@ export default function App() {
   const handleBlock = useCallback(async (id: number, reason: string) => {
     try {
       const updated = await api.blockTarjeta(id, reason);
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated, boardFiltersRef.current));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, updated, filters));
       setToast({ msg: 'Tarjeta bloqueada', type: 'info' });
     } catch {
       setToast({ msg: 'Error al bloquear', type: 'error' });
@@ -646,7 +629,7 @@ export default function App() {
   const handleUnblock = useCallback(async (id: number) => {
     try {
       const updated = await api.unblockTarjeta(id);
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated, boardFiltersRef.current));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, updated, filters));
       setToast({ msg: 'Tarjeta desbloqueada', type: 'success' });
     } catch {
       setToast({ msg: 'Error al desbloquear', type: 'error' });
@@ -657,7 +640,7 @@ export default function App() {
     if (!undoAction) return;
     try {
       const updated = await api.updateTarjeta(undoAction.cardId, { columna: undoAction.oldCol } as TarjetaUpdate);
-      qc.setQueriesData<BoardInfiniteData>({ queryKey: ['tarjetas-board'] }, old => applyCardPatch(old, updated as TarjetaBoardItem));
+      patchBoards(qc, (old, filters) => applyCardPatch(old, updated as TarjetaBoardItem, filters));
       setUndoAction(null);
       setToast({ msg: 'Movimiento deshecho', type: 'success' });
     } catch {
@@ -686,56 +669,21 @@ export default function App() {
     return <div className="app-loading"><div className="spinner-large"></div><p>Cargando...</p></div>;
   }
 
+  const go = (target:string) => {
+    if(target==='rendimiento') {setShowDesempeno(true);return}
+    setSection(target)
+    setSelectMode(false)
+    setSelectedIds([])
+  }
   if (!isAuthenticated) {
     return <LoginScreen />;
   }
 
   const pwaUpdateBanner = pwaUpdateAvailable ? <PwaUpdateBanner onUpdate={applyPwaUpdate} /> : null;
 
-  if (isMobile && mobileHome) {
-    return (
-      <div className="app" data-theme={theme}>
-        <div className="mobile-home-screen">
-          <div className="mobile-home-logo">
-            <i className="fas fa-microchip"></i>
-            <h1>Nanotronics</h1>
-          </div>
-          <div className="mobile-home-actions">
-            <button className="mobile-home-btn mobile-home-btn-primary"
-              onClick={() => { setMobileHome(false); setShowNew(true); }}>
-              <i className="fas fa-plus-circle"></i>
-              <span>Crear Reparación</span>
-            </button>
-            <button className="mobile-home-btn mobile-home-btn-secondary"
-              onClick={() => setMobileHome(false)}>
-              <i className="fas fa-columns"></i>
-              <span>Ver Tablero</span>
-            </button>
-          </div>
-          <ConexionBadge status={connStatus} />
-          {pwaUpdateBanner}
-        </div>
-
-        <Suspense fallback={null}>
-          {showNew && (
-            <NuevaTarjetaModal
-              onClose={() => setShowNew(false)}
-              onSuccess={() => {
-                setToast({ msg: 'Tarjeta creada correctamente', type: 'success' });
-                qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
-              }}
-            />
-          )}
-        </Suspense>
-        <div aria-live="polite" aria-atomic="true">
-          {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="app" data-theme={theme}>
+    <div className="app nano-shell" data-theme={theme}>
+      <Navigation page={page} go={go} admin={user?.role==='admin'}/>
       <header className="app-header">
         <div className="header-left">
           <h1 className="app-title">
@@ -748,6 +696,7 @@ export default function App() {
             <i className="fas fa-plus"></i> <span className="btn-text">Nueva</span>
           </button>
 
+          {user && <Finder uid={user.id} open={setEditCardId}/>}
           <NotificationCenter onOpenTarjeta={id => setEditCardId(id)} />
 
           <button className="header-btn" onClick={toggleTheme} title="Cambiar tema" aria-label="Cambiar tema">
@@ -790,7 +739,7 @@ export default function App() {
               {user?.full_name?.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
             </div>
             <span className="user-name">{user?.full_name}</span>
-            <button className="btn-logout" onClick={logout} title="Cerrar sesion" aria-label="Cerrar sesion">
+            <button className="btn-logout" onClick={()=>{setSection('');setEditCardId(null);logout();qc.clear()}} title="Cerrar sesion" aria-label="Cerrar sesion">
               <i className="fas fa-sign-out-alt"></i>
             </button>
           </div>
@@ -798,6 +747,7 @@ export default function App() {
       </header>
       {pwaUpdateBanner}
 
+      {page!=='tablero' && user ? <Operations key={page} page={page} user={user} users={users} open={setEditCardId} go={go}/> : <>
       <div className="toolbar-row">
         <div className="toolbar-left">
           <div className="view-toggle">
@@ -876,6 +826,15 @@ export default function App() {
       <BusquedaFiltros filtros={filtros} onChange={f => { setOperationalView('all'); setFiltros(f); }} totalResults={totalFilteredResults} users={users} tags={allTags}
         columnas={displayColumnas.map(c => ({ key: c.key, title: c.title }))} />
 
+      <div className="nano-strip">
+        <Capacity />
+        <strong>NANO <span>/ Taller 02</span></strong>
+        <button type="button" aria-pressed={archive} onClick={() => setArchive(v => !v)}>
+          {archive ? 'Volver al taller' : 'Historial completo'}
+        </button>
+        <span>{archive || debouncedSearch || filtros.estado ? 'Todas las fechas' : 'Abiertas y entregas de los últimos 14 días'}</span>
+        {hasNextPage && <button type="button" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>Cargar más · {tarjetas.length} visibles</button>}
+      </div>
       {isFetchingNextPage && (
         <div className="board-loading-banner" role="status" aria-live="polite">
           <i className="fas fa-spinner fa-spin"></i> Cargando más tarjetas…
@@ -912,7 +871,7 @@ export default function App() {
             />
           ) : (
             <KanbanBoard columnas={displayColumnas} tarjetas={displayTarjetas}
-              boardFilters={activeBoardFilters}
+
               columnTotals={columnTotals}
               kanbanRules={kanbanRules}
               highlightCardIds={highlightCardIds}
@@ -948,6 +907,7 @@ export default function App() {
           columns={displayColumnas}
           onClear={() => setSelectedIds([])}
           onDone={() => {
+            void qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
             setSelectedIds([]);
             setSelectMode(false);
             setToast({ msg: 'Operacion en lote completada', type: 'success' });
@@ -955,6 +915,7 @@ export default function App() {
         />
       )}
 
+      </>}
       {undoAction && (
         <div className="undo-toast">
           <span>{undoAction.msg}</span>
@@ -979,17 +940,18 @@ export default function App() {
           <NuevaTarjetaModal
             onClose={() => setShowNew(false)}
             onSuccess={() => {
+              void qc.invalidateQueries({queryKey:['ops']});
               setToast({ msg: 'Tarjeta creada correctamente', type: 'success' });
               qc.invalidateQueries({ queryKey: ['tarjetas-board'] });
             }}
           />
         )}
         {editCardId != null && (
-          <EditarTarjetaModal
+          <EditarTarjetaModal key={editCardId}
             tarjetaId={editCardId}
             remoteEditRevision={remoteEditRevision}
-            boardFilters={activeBoardFilters}
-            onClose={() => setEditCardId(null)}
+
+            onClose={() => {setEditCardId(null); void qc.invalidateQueries({queryKey:['ops']})}}
           />
         )}
         {showStats && <EstadisticasModal initialTab={statsTab} onClose={() => setShowStats(false)} />}

@@ -25,6 +25,7 @@ class TarjetaCreate(BaseModel):
 
 
 class TarjetaUpdate(BaseModel):
+    revision: str | None = None
     nombre_propietario: str | None = None
     problema: str | None = None
     whatsapp: str | None = None

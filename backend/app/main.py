@@ -2,7 +2,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -80,33 +80,13 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
-    # Corregir secuencia PostgreSQL en producción
+    if settings.is_production and engine.dialect.name != "postgresql":
+        raise RuntimeError("V2 requiere DATABASE_URL de PostgreSQL")
     if settings.is_production:
-        _fix_postgresql_sequence()
-
+        from app.services.workshop import ensure_schema
+        ensure_schema(engine)
     yield
     executor.shutdown(wait=True)
-
-
-def _fix_postgresql_sequence() -> None:
-    """Fix PostgreSQL sequence if it's behind the max ID."""
-    try:
-        from sqlalchemy import text
-        db = SessionLocal()
-        try:
-            dialect = db.get_bind().dialect.name
-            if dialect == "postgresql":
-                max_id = db.scalar(text("SELECT MAX(id) FROM repair_cards")) or 0
-                seq = db.scalar(text("SELECT last_value FROM repair_cards_id_seq"))
-                if seq is not None and seq < max_id:
-                    db.execute(
-                        text("SELECT setval('repair_cards_id_seq', COALESCE((SELECT MAX(id) FROM repair_cards), 1), true);")
-                    )
-                    db.commit()
-        finally:
-            db.close()
-    except Exception as e:
-        logger.warning(f"Sequence fix failed: {e}")
 
 
 def create_app() -> FastAPI:
@@ -181,12 +161,14 @@ def create_app() -> FastAPI:
             path = request.url.path
             if "/api/" in path:
                 logger.info(f"[{request_id}] {request.method} {path} {elapsed:.2f}s")
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Request-ID"] = request_id
         if settings.is_production:
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-            response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: https:; connect-src 'self' https: wss:;"
+            response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https: wss:;"
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
@@ -207,20 +189,31 @@ def create_app() -> FastAPI:
     _setup_observability(app, settings)
 
     # Registrar todas las rutas
+    from app.services.auth_service import get_current_user
+    private = [Depends(get_current_user)] if settings.is_production else []
     app.include_router(health.router)
     app.include_router(auth.router)
-    app.include_router(tarjetas.router)
-    app.include_router(estadisticas.router)
-    app.include_router(exportar.router)
-    app.include_router(multimedia.router)
-    app.include_router(kanban_routes.router)
-    app.include_router(users_routes.router)
+    app.include_router(tarjetas.router, dependencies=private)
+    app.include_router(estadisticas.router, dependencies=private)
+    app.include_router(exportar.router, dependencies=private)
+    app.include_router(multimedia.router, dependencies=private)
+    app.include_router(kanban_routes.router, dependencies=private)
+    app.include_router(users_routes.router, dependencies=private)
 
     from app.api.routes import actividad, metricas, plantillas
-    app.include_router(metricas.router)
-    app.include_router(actividad.router)
-    app.include_router(plantillas.router)
+    app.include_router(metricas.router, dependencies=private)
+    app.include_router(actividad.router, dependencies=private)
+    app.include_router(plantillas.router, dependencies=private)
 
+    from pathlib import Path
+
+    from fastapi.staticfiles import StaticFiles
+
+    from app.api.routes import operations, workshop
+    app.include_router(operations.router)
+    app.include_router(workshop.router)
+    if Path("dist/index.html").is_file():
+        app.mount("/", StaticFiles(directory="dist", html=True), name="nano")
     return app
 
 

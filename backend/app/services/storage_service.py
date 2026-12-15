@@ -97,6 +97,15 @@ class StorageService:
             logger.error(f"Error subiendo bytes requeridos: {e}")
             raise RuntimeError("No se pudo subir archivo a storage remoto") from e
 
+    def discard_upload(self, key: str) -> None:
+        """Compensa únicamente cargas de la operación fallida, usando la clave generada."""
+        if not self._client or not key.startswith("repairs/"):
+            return
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=key)
+        except Exception:
+            logger.warning("No se pudo retirar una carga huérfana: {}", key)
+
     def delete_image(self, url: str) -> bool:
         if not self.use_s3 or not self._client or not url.startswith("http"):
             return False

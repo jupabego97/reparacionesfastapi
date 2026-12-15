@@ -58,7 +58,7 @@ export function cardMatchesOperationalView(
   }
   if (viewId === 'due_today') {
     if (!card.fecha_limite) return false;
-    return card.fecha_limite.slice(0, 10) === colombiaDate;
+    return card.columna !== 'listos' && card.fecha_limite.slice(0, 10) === colombiaDate;
   }
   return true;
 }

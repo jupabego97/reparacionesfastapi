@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
@@ -13,19 +14,19 @@ class RepairCard(Base):
         Index("ix_repair_cards_deleted_priority", "deleted_at", "priority"),
     )
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     owner_name = Column(Text, nullable=True, default="Cliente", index=True)
     whatsapp_number = Column(Text, nullable=True, default="", index=True)
     problem = Column(Text, nullable=True, default="Sin descripción")
-    status = Column(Text, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     start_date = Column(DateTime, nullable=False, index=True)
     due_date = Column(DateTime, nullable=False, index=True)
     image_url = Column(Text, nullable=True)
     has_charger = Column(Text, nullable=True)
     ingresado_date = Column(DateTime, nullable=False)
-    diagnosticada_date = Column(DateTime, nullable=True)
-    para_entregar_date = Column(DateTime, nullable=True)
-    entregados_date = Column(DateTime, nullable=True)
+    diagnosticada_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    para_entregar_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    entregados_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     technical_notes = Column(Text, nullable=True)
 
     # --- Mejora #4: Prioridad ---
