@@ -37,6 +37,7 @@ import {
 
 const sections = [
   ['inicio', 'Inicio', Gauge],
+  ['atencion', 'Seguimiento', Clock3],
   ['mias', 'Mi trabajo', ListChecks],
   ['tablero', 'Reparaciones', Columns3],
   ['etapas', 'Etapas', Workflow],
@@ -94,6 +95,7 @@ type Props = {
 export default function Operations({ page, user, users, open, go }: Props) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
+  const [actor, setActor] = useState('')
   const [days, setDays] = useState(90)
   const [limit, setLimit] = useState(60)
   const query = useQuery({
@@ -117,6 +119,10 @@ export default function Operations({ page, user, users, open, go }: Props) {
   const active = d.rows.filter((r) => !r.closed && r.status !== 'listos')
   const closed = d.rows.filter((r) => r.closed && r.closed >= d.start)
   const tasks = queue(active)
+  const alerts = tasks.filter(r => r.attention?.escalated)
+  const idle = tasks.filter(r => r.attention?.idle)
+  const unowned = tasks.filter(r => r.attention?.orphan ?? !r.owner)
+  const focused = page === 'atencion' || page === 'mias'
   const overdue = tasks.filter((r) => r.due && r.due < d.now)
   const due = tasks.filter((r) => r.due?.startsWith(today))
   const blocked = active.filter((r) => r.blocked)
@@ -129,7 +135,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
     ['En taller', active, PackageOpen, 'teal'],
     ['Vencidos', overdue, Clock3, 'red'],
     ['Para hoy', due, ClipboardCheck, 'blue'],
-    ['Sin responsable', tasks.filter((r) => !r.owner), UserRound, 'gold'],
+    ['Sin responsable', unowned, UserRound, 'gold'],
     ['Bloqueados', blocked, ShieldCheck, 'red'],
     ['Sin ubicación', unplaced, MapPin, 'gold'],
     ['Por verificar', verify, ClipboardCheck, 'blue'],
@@ -142,6 +148,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
   ]
   const pages: Record<string, Order[]> = {
     inicio: tasks,
+    atencion: tasks,
     etapas: active,
     mias: tasks.filter((r) => r.owner === user.id),
     custodia: active,
@@ -156,11 +163,18 @@ export default function Operations({ page, user, users, open, go }: Props) {
     opciones: active,
   }
   const source = pages[page] || tasks
-  const options =
+  const follow: typeof metrics = [
+    ['Escalados', alerts, ShieldCheck, 'red'],
+    ['Sin seguimiento', idle, Clock3, 'gold'],
+    ['Por asignar', unowned, UserRound, 'gold'],
+    ['Próximas 2 h', tasks.filter(r => r.attention?.reasons.includes('Vence en 2 h o menos')), Clock3, 'blue'],
+  ]
+  const options = page === 'atencion' ? follow :
     page === 'custodia' ? metrics.slice(5, 7) : page === 'inicio' ? metrics : []
   let rows = options.find(([label]) => label === filter)?.[1] || source
   if (!options.length && filter)
     rows = rows.filter((r) => r.phase === filter || r.decision === filter)
+  if (page === 'atencion' && actor) rows = rows.filter(r => String(r.owner) === actor)
   const entries = rows.filter((r) =>
     keyText(
       [
@@ -250,9 +264,13 @@ export default function Operations({ page, user, users, open, go }: Props) {
       </span>
       <span>
         <b>{context(r)}</b>
+        {(home || focused) && r.attention && <span className="nano-reasons" data-rank={r.attention.rank}>
+          {r.attention.escalated && <strong>Escalado</strong>}
+          {r.attention.reasons.join(' · ')}
+        </span>}
         <em>
           {r.blocked
-            ? 'Bloqueo · ' + r.blocked
+            ? owner(r.owner) + ' · ' + r.blocked
             : page === 'custodia'
               ? r.accessories
               : owner(r.owner)}
@@ -286,7 +304,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
             <h1>{home ? 'Operación del taller' : title}</h1>
           </div>
           <div>
-            {!home && (
+            {!home && !focused && (
               <select
                 aria-label="Historial de entregas"
                 value={days}
@@ -327,11 +345,21 @@ export default function Operations({ page, user, users, open, go }: Props) {
                 esperan repuesto
               </p>
             </div>
-            <button onClick={() => go('tablero')}>
-              Abrir tablero <ArrowUpRight size={17} />
+            <button onClick={() => go('atencion')}>
+              Seguimiento · {alerts.length} escalados <ArrowUpRight size={17} />
             </button>
           </div>
         )}
+        {focused && <div className="nano-brief">
+          <div><b>{page === 'mias' ? 'Tus compromisos' : 'Prioridades del taller'}</b>
+            <p>Primero los escalados, luego los vencidos, bloqueos y plazos cercanos. Se actualiza cada 30 segundos.</p>
+          </div>
+          <details><summary>Cómo se prioriza</summary>
+            <p>Una tarea se escala al acumular 24 h de retraso o al vencer bloqueada o sin responsable activo.
+            Tras 48 h sin seguimiento se escala la acción principal. Las horas son corridas, incluidos domingos.
+            El contacto, las pruebas, las etapas y las tareas completadas registran actividad.</p>
+          </details>
+        </div>}
         {options.length > 0 && (
           <div className="op-metrics">
             {options.map(([label, items, Icon, tone]) => (
@@ -404,6 +432,8 @@ export default function Operations({ page, user, users, open, go }: Props) {
                 <option value="inicio">Inicio</option>
                 <option value="tablero">Reparaciones</option>
                 <option value="mias">Mi trabajo</option>
+                <option value="atencion">Seguimiento</option>
+                <option value="etapas">Etapas</option>
               </select>
             </label>
           </section>
@@ -423,7 +453,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
           <section className="op-box">
             <div className="op-tools">
               <h2>
-                {home ? filter || 'Próximos compromisos' : title}{' '}
+                {home ? filter || 'Próximos compromisos' : filter && options.length ? filter : title}{' '}
                 <small>{directory ? groups.size : entries.length}</small>
               </h2>
               <label>
@@ -436,6 +466,10 @@ export default function Operations({ page, user, users, open, go }: Props) {
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>
+              {page === 'atencion' && <select aria-label="Filtrar responsable" value={actor} onChange={e => setActor(e.target.value)}>
+                <option value="">Todo el equipo</option>
+                {users.filter(u => u.is_active).map(u => <option key={u.id} value={u.id}>{u.full_name || u.username}</option>)}
+              </select>}
               {!options.length && (
                 <select
                   aria-label="Filtro"
@@ -474,7 +508,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
                   .map(([k, label]) => {
                     const group = entries
                       .filter((r) => r.phase === k)
-                      .sort((a, b) => a.due.localeCompare(b.due))
+                      .sort((a, b) => (a.attention?.rank ?? 4) - (b.attention?.rank ?? 4) || a.due.localeCompare(b.due))
                     return (
                       <section key={k}>
                         <h3>
@@ -489,6 +523,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
                             {r.equipment || r.problem}
                             <span>{r.task}</span>
                             <small>{owner(r.owner)}</small>
+                            {r.attention?.escalated && <strong style={{color:'var(--alert)'}}>Escalado · {r.attention.reasons.join(' · ')}</strong>}
                             <b
                               style={{
                                 color:
@@ -547,7 +582,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
               <p>Compromisos abiertos</p>
               {[...users.filter((u) => u.is_active).map((u) => u.id), null].map(
                 (id) => {
-                  const count = tasks.filter((r) => r.owner === id).length
+                  const count = id === null ? unowned.length : tasks.filter((r) => r.owner === id).length
                   return (
                     <div className="op-load" key={id ?? 'empty'}>
                       <span>
@@ -559,6 +594,7 @@ export default function Operations({ page, user, users, open, go }: Props) {
                   )
                 },
               )}
+              <button onClick={() => go('tablero')}>Abrir tablero <ArrowUpRight size={16} /></button>
               <button onClick={() => go('custodia')}>
                 Verificar inventario <ArrowUpRight size={16} />
               </button>

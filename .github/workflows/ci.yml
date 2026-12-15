@@ -108,3 +108,12 @@ jobs:
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health/live
           curl --fail -H 'Content-Type: application/json' -d '{"nombre_propietario":"Cliente simulado","problema":"Prueba"}' http://127.0.0.1:8080/api/tarjetas
           CHROME_BIN="$(which google-chrome)" python ../tests/taller_smoke.py
+      - name: Ensayar restauración PostgreSQL con la orden simulada
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" createdb -U tester nano_restore
+          docker exec "$PG_CONTAINER" pg_dump -Fc -U tester nano_ci | docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U tester -d nano_restore
+          count=$(docker exec "$PG_CONTAINER" psql -U tester -d nano_restore -Atc "SELECT count(*) FROM nano_ops_orders o JOIN nano_v2_workshop f USING (card_id) WHERE o.data->>'location' = 'A-03' AND f.decision = 'aprobada'")
+          test "$count" = "1"

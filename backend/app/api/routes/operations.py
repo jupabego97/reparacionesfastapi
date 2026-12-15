@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.models.repair_card import RepairCard
 from app.models.user import User
 from app.services.auth_service import get_current_user
+from app.services.commitments import plan
 from app.services.operations import (
     Directory,
     Event,
@@ -18,7 +19,6 @@ from app.services.operations import (
     advance,
     identify,
     identities,
-    local_time,
     log,
     project,
     stamp,
@@ -38,6 +38,8 @@ class Update(BaseModel):
     action: Literal[
         "etapa",
         "compromiso",
+        "reasignar",
+        "automatico",
         "custodia",
         "verificar",
         "calidad",
@@ -54,13 +56,24 @@ class Update(BaseModel):
     checks: list[str] = Field(default_factory=list, max_length=3)
 
 
+def active_people(db):
+    return {uid for (uid,) in db.query(User.id).filter(User.is_active.is_(True))}
+
+
+def authorize(user, item, people):
+    if user.role != "admin" and item.get("owner") in people and item["owner"] != user.id:
+        raise HTTPException(403, "Solo el responsable o administración pueden cambiar esta tarea.")
+
+
 @router.get("")
 def dashboard(
     days: int = 90, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
     if days not in (30, 90, 365):
         raise HTTPException(422, "Período no admitido")
-    today = local_time().date()
+    clock = stamp()
+    today = datetime.fromisoformat(clock).date()
+    people = active_people(db)
     start = today - timedelta(days=days - 1)
     query = (
         db.query(RepairCard, Ops, File)
@@ -88,10 +101,10 @@ def dashboard(
                 row["expires"] or ""
             ) < today.isoformat():
                 continue
-        rows.append(row)
+        rows.append(plan(row, clock, people))
     return {
         "rows": rows,
-        "now": stamp(),
+        "now": clock,
         "start": start.isoformat(),
         "locations": [
             p.label
@@ -106,7 +119,7 @@ def detail(db, card, user):
     file = db.get(File, card.id)
     events = db.query(Event).filter_by(card_id=card.id).order_by(Event.id.desc()).limit(100)
     return {
-        "row": summary(card, ops, file, user.role == "admin"),
+        "row": plan(summary(card, ops, file, user.role == "admin"), stamp(), active_people(db)),
         "events": [e.data for e in events],
     }
 
@@ -152,10 +165,34 @@ async def change(
         if body.value in ("entregado", "devuelto") and any(not t.get("done") for t in tasks):
             raise HTTPException(409, "Resuelve las tareas pendientes antes de entregar.")
         advance(db, card, data, file, body.value, user, body.note)
+    elif action == "reasignar":
+        item = data if not body.value else next((t for t in tasks if t["id"] == body.value), None)
+        if not item or item.get("done"):
+            raise HTTPException(409, "La tarea ya no está disponible.")
+        people = active_people(db)
+        authorize(user, item, people)
+        if body.owner not in people or not body.note:
+            raise HTTPException(422, "Selecciona un responsable activo e indica el motivo.")
+        if body.owner == item.get("owner"):
+            raise HTTPException(409, "La persona ya es responsable.")
+        log(db, card, user, "Reasignación", task=item["task"], due=item["due"],
+            previousOwner=item.get("owner"), owner=body.owner, note=body.note, taskId=body.value)
+        if body.value:
+            data["tasks"] = [{**t, "owner": body.owner} if t == item else t for t in tasks]
+        else:
+            data["owner"] = body.owner
+    elif action == "automatico":
+        authorize(user, data, active_people(db))
+        log(db, card, user, "Restaurar acción automática", previous=data["task"], due=data["due"])
+        data["manual"] = False
+        data = project(card, Ops(data=data), file)
     elif action == "compromiso":
+        authorize(user, data, active_people(db))
         task = commitment(db, body)
-        log(db, card, user, "Compromiso", previous=data["task"], **task)
-        data.update(task)
+        if data["owner"] and data["owner"] != task["owner"]:
+            raise HTTPException(409, "Usa Reasignar para registrar el motivo del cambio.")
+        log(db, card, user, "Compromiso", previous=data["task"], previousDue=data["due"], **task)
+        data.update(task, manual=True)
     elif action == "tarea":
         task = commitment(db, body)
         tasks.append(dict(task, id=str(ops.version + 1)))
@@ -165,6 +202,7 @@ async def change(
         item = next((t for t in tasks if t["id"] == body.value), None)
         if not item or bool(item.get("done")) != (action == "deshacer"):
             raise HTTPException(409, "Tarea no disponible.")
+        authorize(user, item, active_people(db))
         done = stamp() if action == "completar" else None
         data["tasks"] = [{**t, "done": done} if t == item else t for t in tasks]
         log(db, card, user, "Tarea completada" if done else "Tarea reabierta", **item)
@@ -204,6 +242,8 @@ async def change(
             raise HTTPException(422, "Describe el resultado del contacto.")
         data.update(contact=stamp(), contactNote=body.note)
         log(db, card, user, "Contacto", note=body.note)
+    if action in ("etapa", "contacto", "completar", "calidad"):
+        data["activity"] = stamp()
     data.update(identities(db, card, file))
     ops.data = data
     ops.version += 1

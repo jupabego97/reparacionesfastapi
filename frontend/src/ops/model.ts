@@ -10,7 +10,15 @@ export const phases: Record<string, string> = {
   entregado: 'Entregado',
   devuelto: 'Devuelto sin reparar',
 }
+export type Attention = {
+  rank: number
+  reasons: string[]
+  orphan: boolean
+  escalated: boolean
+  idle: boolean
+}
 export type Task = {
+  attention?: Attention
   id: string
   task: string
   due: string
@@ -18,6 +26,10 @@ export type Task = {
   done?: string
 }
 export type Order = {
+  attention?: Attention
+  manual?: boolean
+  activity?: string
+  taskId?: string
   id: number
   name: string
   phone: string
@@ -87,12 +99,15 @@ export const queue = (rows: Order[]) =>
       r,
       ...pending(r).map((t) => ({
         ...r,
+        taskId: t.id,
+        attention: t.attention,
         task: t.task,
         owner: t.owner,
         due: t.due,
       })),
     ])
-    .sort((a, b) => (a.due || '').localeCompare(b.due || ''))
+    .sort((a, b) => (a.attention?.rank ?? 4) - (b.attention?.rank ?? 4)
+      || (a.due || '').localeCompare(b.due || '') || a.id - b.id)
 export const keyText = (text: string) =>
   text
     .normalize('NFD')
@@ -119,4 +134,14 @@ export function totals(rows: Order[]) {
     ),
     unknown: measured.filter((x) => x.paid == null).length,
   }
+}
+
+export function matchesOrder(row: Order, query: string) {
+  const key = keyText(query.trim().replace(/^#/, ''))
+  if (!key) return true
+  const digits = key.replace(/\D/g, '')
+  if (digits.length >= 5 && /^[+()\d .-]+$/.test(key)
+    && row.phone?.replace(/\D/g, '').includes(digits)) return true
+  return keyText([row.id, row.name, row.equipment, row.problem, row.location,
+    row.task, ...pending(row).map(t => t.task)].join(' ')).includes(key)
 }

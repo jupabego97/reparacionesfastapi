@@ -1,4 +1,5 @@
 from app.api.routes.kanban import _ensure_default_columns
+from app.services.commitments import plan
 from app.services.operations import Ops
 
 from tests.conftest import client
@@ -83,3 +84,65 @@ def test_board_cannot_skip_quality(auth_headers, sample_tarjeta, db_session):
         headers=auth_headers,
     )
     assert response.status_code == 409, response.text
+
+
+def test_escalation_is_deterministic():
+    row = dict(
+        status="diagnosticada", activity="2026-12-12T09:00", priority="media",
+        owner=7, due="2026-12-15T18:00", blocked=None,
+        tasks=[dict(owner=7, due="2026-12-13T09:00"), dict(owner=9, due="2026-12-14T11:00")],
+    )
+    before = plan(dict(row), "2026-12-14T08:59", {7})
+    assert before["attention"]["rank"] == 4
+    assert before["tasks"][0]["attention"]["rank"] == 1
+    after = plan(dict(row), "2026-12-14T09:00", {7})
+    assert after["attention"]["idle"]
+    assert after["tasks"][0]["attention"]["escalated"]
+    assert after["tasks"][1]["attention"]["orphan"]
+    assert after["tasks"][1]["attention"]["rank"] == 2
+    assert plan(dict(row, status="listos"), "2026-12-14T09:00", {7}).get("attention") is None
+
+
+def test_transfer_keeps_due_and_audit(sample_tarjeta, auth_headers, tech_headers, tech_user, admin_user):
+    card = sample_tarjeta
+    due = "2027-01-01T15:00"
+    admin = admin_user[0].id
+    tech = tech_user[0].id
+    row = change(auth_headers, card, "compromiso", owner=admin, due=due, value="Llamar")
+    assert row["manual"]
+    change(tech_headers, card, "reasignar", 403, owner=tech, note="Cambio")
+    change(auth_headers, card, "reasignar", 422, owner=tech)
+    row = change(auth_headers, card, "reasignar", owner=tech, note="Cambio de turno")
+    assert row["owner"] == tech and row["due"] == due
+    events = client.get(f"{ROOT}/{card.id}", headers=auth_headers).json()["events"]
+    assert events[0]["previousOwner"] == admin
+    assert events[0]["note"] == "Cambio de turno"
+    assert not change(tech_headers, card, "automatico")["manual"]
+
+
+def test_secondary_task_permissions(sample_tarjeta, auth_headers, tech_headers, tech_user, admin_user):
+    card = sample_tarjeta
+    row = change(auth_headers, card, "tarea", owner=admin_user[0].id,
+                 due="2027-02-01T10:00", value="Recoger pieza")
+    task = row["tasks"][0]["id"]
+    change(tech_headers, card, "completar", 403, value=task)
+    change(auth_headers, card, "reasignar", value=task, owner=tech_user[0].id, note="Ruta")
+    result = change(tech_headers, card, "completar", value=task)
+    assert result["tasks"][0]["done"]
+    change(auth_headers, card, "reasignar", 409, value=task, owner=admin_user[0].id, note="Ruta")
+
+
+def test_automatic_action_preserves_custom_due(sample_tarjeta, auth_headers, admin_user):
+    card = sample_tarjeta
+    owner = admin_user[0].id
+    due = "2027-01-01T14:00"
+    row = change(auth_headers, card, "compromiso", owner=owner, value="Revisar puerto", due=due)
+    first_version = row["version"]
+    updated = change(auth_headers, card, "verificar", expected=422)
+    assert updated is None
+    saved = change(auth_headers, card, "custodia", value="Mesa 2")
+    assert saved["due"] == due and saved["task"] == "Revisar puerto"
+    change(auth_headers, card, "automatico", expected=409, version=first_version)
+    result = change(auth_headers, card, "automatico")
+    assert result["due"] == result["deadline"] + "T18:00"
+    assert result["owner"] == owner
